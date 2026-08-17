@@ -878,7 +878,6 @@ export default function EditExpenseForm({
                   name="receipt"
                   type="file"
                   accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-                  capture="environment"
                   onChange={
                     handleReceiptChange
                   }
