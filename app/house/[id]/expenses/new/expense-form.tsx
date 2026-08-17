@@ -9,6 +9,11 @@ import {
 
 import { createExpense } from "./actions";
 
+import {
+  scanReceipt,
+  type ReceiptOcrResult,
+} from "@/lib/receipt-ocr";
+
 type Member = {
   id: string;
   display_name: string;
@@ -52,8 +57,8 @@ export default function ExpenseForm({
     prefill?.participantIds?.length
       ? prefill.participantIds
       : members.map(
-          (member) => member.id
-        )
+        (member) => member.id
+      )
   );
 
   const [
@@ -61,8 +66,48 @@ export default function ExpenseForm({
     setSplitMethod,
   ] = useState<SplitMethod>(
     prefill?.splitMethod ||
-      "equal"
+    "equal"
   );
+
+  const [title, setTitle] =
+    useState(
+      prefill?.title || ""
+    );
+
+  const [category, setCategory] =
+    useState(
+      prefill?.category ||
+      "other"
+    );
+
+  const [expenseDate, setExpenseDate] =
+    useState(
+      new Date()
+        .toISOString()
+        .split("T")[0]
+    );
+
+  const [
+    ocrResult,
+    setOcrResult,
+  ] = useState<ReceiptOcrResult | null>(
+    null
+  );
+
+  const [
+    scanningReceipt,
+    setScanningReceipt,
+  ] = useState(false);
+
+  const [
+    ocrProgress,
+    setOcrProgress,
+  ] = useState(0);
+
+  const [
+    ocrStatus,
+    setOcrStatus,
+  ] = useState("");
 
   const [amount, setAmount] =
     useState(
@@ -161,16 +206,16 @@ export default function ExpenseForm({
 
       if (
         width >
-          maxDimension ||
+        maxDimension ||
         height >
-          maxDimension
+        maxDimension
       ) {
         const scale =
           Math.min(
             maxDimension /
-              width,
+            width,
             maxDimension /
-              height
+            height
           );
 
         width = Math.round(
@@ -261,6 +306,111 @@ export default function ExpenseForm({
     }
   }
 
+
+
+  async function runReceiptOcr(
+    file: File
+  ) {
+    const supportedOcrTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (
+      !supportedOcrTypes.includes(
+        file.type
+      )
+    ) {
+      setOcrResult(null);
+
+      setReceiptInfo(
+        "Receipt attached. Smart scan currently works best with JPG, PNG or WebP images."
+      );
+
+      return;
+    }
+
+    setScanningReceipt(true);
+    setOcrProgress(0);
+    setOcrStatus(
+      "Preparing smart scan..."
+    );
+
+    try {
+      const result =
+        await scanReceipt(
+          file,
+          (
+            progress,
+            status
+          ) => {
+            setOcrProgress(
+              progress
+            );
+
+            setOcrStatus(
+              status
+            );
+          }
+        );
+
+      setOcrResult(
+        result
+      );
+
+      setOcrProgress(100);
+      setOcrStatus(
+        "Receipt scanned"
+      );
+    } catch (error) {
+      console.error(
+        "Receipt OCR failed:",
+        error
+      );
+
+      setOcrResult(null);
+
+      setOcrStatus(
+        "Could not read receipt automatically"
+      );
+    } finally {
+      setScanningReceipt(
+        false
+      );
+    }
+  }
+
+  function applyOcrSuggestions() {
+    if (!ocrResult) {
+      return;
+    }
+
+    if (ocrResult.title) {
+      setTitle(
+        ocrResult.title
+      );
+    }
+
+    if (ocrResult.amount) {
+      setAmount(
+        ocrResult.amount
+      );
+    }
+
+    if (ocrResult.category) {
+      setCategory(
+        ocrResult.category
+      );
+    }
+
+    if (ocrResult.date) {
+      setExpenseDate(
+        ocrResult.date
+      );
+    }
+  }
+
   async function handleReceiptChange(
     event: React.ChangeEvent<HTMLInputElement>
   ) {
@@ -274,6 +424,10 @@ export default function ExpenseForm({
       setReceiptInfo(null);
       return;
     }
+
+    setOcrResult(null);
+setOcrProgress(0);
+setOcrStatus("");
 
     const maxOriginalBytes =
       25 *
@@ -357,6 +511,10 @@ export default function ExpenseForm({
           `${file.name} • ${originalMB} MB`
         );
       }
+
+      await runReceiptOcr(
+        compressedFile
+      );
     } catch {
       setReceiptInfo(
         `${file.name} • Using original image`
@@ -431,7 +589,7 @@ export default function ExpenseForm({
         total +
         (Number(
           splitValues[
-            member.id
+          member.id
           ]
         ) || 0),
       0
@@ -446,7 +604,7 @@ export default function ExpenseForm({
         total +
         (Number(
           splitValues[
-            member.id
+          member.id
           ]
         ) || 0),
       0
@@ -461,7 +619,7 @@ export default function ExpenseForm({
         total +
         (Number(
           splitValues[
-            member.id
+          member.id
           ]
         ) || 0),
       0
@@ -511,10 +669,12 @@ export default function ExpenseForm({
               name="title"
               required
               maxLength={100}
-              defaultValue={
-                prefill?.title ||
-                ""
-              }
+              value={title}
+onChange={(e) =>
+  setTitle(
+    e.target.value
+  )
+}
               placeholder="Electricity bill"
               className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
             />
@@ -559,10 +719,12 @@ export default function ExpenseForm({
 
             <select
               name="category"
-              defaultValue={
-                prefill?.category ||
-                "other"
-              }
+              value={category}
+onChange={(e) =>
+  setCategory(
+    e.target.value
+  )
+}
               className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
             >
               <option value="rent">
@@ -614,11 +776,12 @@ export default function ExpenseForm({
               name="expenseDate"
               type="date"
               required
-              defaultValue={
-                new Date()
-                  .toISOString()
-                  .split("T")[0]
-              }
+              value={expenseDate}
+onChange={(e) =>
+  setExpenseDate(
+    e.target.value
+  )
+}
               className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
             />
           </div>
@@ -708,22 +871,19 @@ export default function ExpenseForm({
                   key={
                     member.id
                   }
-                  className={`flex cursor-pointer items-center gap-3 px-4 py-4 transition ${
-                    index > 0
+                  className={`flex cursor-pointer items-center gap-3 px-4 py-4 transition ${index > 0
                       ? "border-t border-[var(--border)]"
                       : ""
-                  } ${
-                    selected
+                    } ${selected
                       ? "bg-[var(--accent-soft)]"
                       : ""
-                  }`}
+                    }`}
                 >
                   <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold ${
-                      selected
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold ${selected
                         ? "border-[var(--accent)]/40 text-[var(--accent)]"
                         : "border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text-secondary)]"
-                    }`}
+                      }`}
                   >
                     {initials}
                   </div>
@@ -797,12 +957,11 @@ export default function ExpenseForm({
                     value as SplitMethod
                   )
                 }
-                className={`rounded-[14px] border px-3 py-3 text-xs font-medium transition ${
-                  splitMethod ===
-                  value
+                className={`rounded-[14px] border px-3 py-3 text-xs font-medium transition ${splitMethod ===
+                    value
                     ? "border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]"
                     : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-                }`}
+                  }`}
               >
                 {label}
               </button>
@@ -823,175 +982,175 @@ export default function ExpenseForm({
 
       {splitMethod ===
         "equal" && (
-        <div className="rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium">
-                Equal split
-              </p>
-
-              <p className="mt-1 text-xs text-[var(--text-muted)]">
-                Divided evenly between selected roommates.
-              </p>
-            </div>
-
-            {selectedMembers.length >
-              0 &&
-              numericAmount >
-                0 && (
-                <p className="shrink-0 text-sm font-semibold">
-                  RM{" "}
-                  {(
-                    numericAmount /
-                    selectedMembers.length
-                  ).toFixed(
-                    2
-                  )}
+          <div className="rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium">
+                  Equal split
                 </p>
-              )}
+
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  Divided evenly between selected roommates.
+                </p>
+              </div>
+
+              {selectedMembers.length >
+                0 &&
+                numericAmount >
+                0 && (
+                  <p className="shrink-0 text-sm font-semibold">
+                    RM{" "}
+                    {(
+                      numericAmount /
+                      selectedMembers.length
+                    ).toFixed(
+                      2
+                    )}
+                  </p>
+                )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
       {/* EXACT */}
 
       {splitMethod ===
         "exact" && (
-        <div className="space-y-2">
-          {selectedMemberObjects.map(
-            (member) => (
-              <SplitInputRow
-                key={
-                  member.id
-                }
-                member={
-                  member
-                }
-                name={`split_${member.id}`}
-                value={
-                  splitValues[
+          <div className="space-y-2">
+            {selectedMemberObjects.map(
+              (member) => (
+                <SplitInputRow
+                  key={
                     member.id
-                  ] || ""
-                }
-                onChange={(
-                  value
-                ) =>
-                  updateSplitValue(
-                    member.id,
+                  }
+                  member={
+                    member
+                  }
+                  name={`split_${member.id}`}
+                  value={
+                    splitValues[
+                    member.id
+                    ] || ""
+                  }
+                  onChange={(
                     value
-                  )
-                }
-                prefix="RM"
-              />
-            )
-          )}
+                  ) =>
+                    updateSplitValue(
+                      member.id,
+                      value
+                    )
+                  }
+                  prefix="RM"
+                />
+              )
+            )}
 
-          <SplitSummary
-            label="Assigned"
-            current={
-              exactTotal
-            }
-            target={
-              numericAmount
-            }
-            type="money"
-          />
-        </div>
-      )}
+            <SplitSummary
+              label="Assigned"
+              current={
+                exactTotal
+              }
+              target={
+                numericAmount
+              }
+              type="money"
+            />
+          </div>
+        )}
 
       {/* PERCENTAGE */}
 
       {splitMethod ===
         "percentage" && (
-        <div className="space-y-2">
-          {selectedMemberObjects.map(
-            (member) => (
-              <SplitInputRow
-                key={
-                  member.id
-                }
-                member={
-                  member
-                }
-                name={`split_${member.id}`}
-                value={
-                  splitValues[
+          <div className="space-y-2">
+            {selectedMemberObjects.map(
+              (member) => (
+                <SplitInputRow
+                  key={
                     member.id
-                  ] || ""
-                }
-                onChange={(
-                  value
-                ) =>
-                  updateSplitValue(
-                    member.id,
+                  }
+                  member={
+                    member
+                  }
+                  name={`split_${member.id}`}
+                  value={
+                    splitValues[
+                    member.id
+                    ] || ""
+                  }
+                  onChange={(
                     value
-                  )
-                }
-                suffix="%"
-                max="100"
-              />
-            )
-          )}
+                  ) =>
+                    updateSplitValue(
+                      member.id,
+                      value
+                    )
+                  }
+                  suffix="%"
+                  max="100"
+                />
+              )
+            )}
 
-          <SplitSummary
-            label="Total percentage"
-            current={
-              percentageTotal
-            }
-            target={100}
-            type="percentage"
-          />
-        </div>
-      )}
+            <SplitSummary
+              label="Total percentage"
+              current={
+                percentageTotal
+              }
+              target={100}
+              type="percentage"
+            />
+          </div>
+        )}
 
       {/* SHARES */}
 
       {splitMethod ===
         "shares" && (
-        <div className="space-y-2">
-          {selectedMemberObjects.map(
-            (member) => (
-              <SplitInputRow
-                key={
-                  member.id
-                }
-                member={
-                  member
-                }
-                name={`split_${member.id}`}
-                value={
-                  splitValues[
+          <div className="space-y-2">
+            {selectedMemberObjects.map(
+              (member) => (
+                <SplitInputRow
+                  key={
                     member.id
-                  ] || ""
-                }
-                onChange={(
-                  value
-                ) =>
-                  updateSplitValue(
-                    member.id,
+                  }
+                  member={
+                    member
+                  }
+                  name={`split_${member.id}`}
+                  value={
+                    splitValues[
+                    member.id
+                    ] || ""
+                  }
+                  onChange={(
                     value
-                  )
-                }
-                suffix="shares"
-              />
-            )
-          )}
+                  ) =>
+                    updateSplitValue(
+                      member.id,
+                      value
+                    )
+                  }
+                  suffix="shares"
+                />
+              )
+            )}
 
-          <div className="rounded-[14px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-[var(--text-muted)]">
-                Total shares
-              </span>
+            <div className="rounded-[14px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-[var(--text-muted)]">
+                  Total shares
+                </span>
 
-              <span className="text-sm font-semibold">
-                {sharesTotal.toFixed(
-                  2
-                )}
-              </span>
+                <span className="text-sm font-semibold">
+                  {sharesTotal.toFixed(
+                    2
+                  )}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
       {/* RECEIPT */}
 
@@ -1022,25 +1181,130 @@ export default function ExpenseForm({
               handleReceiptChange
             }
             disabled={
-              compressingReceipt
-            }
+  compressingReceipt ||
+  scanningReceipt
+}
             className="hidden"
           />
         </label>
 
         {receiptInfo && (
           <p
-            className={`mt-3 text-xs leading-5 ${
-              receiptInfo.includes(
-                "over"
-              )
+            className={`mt-3 text-xs leading-5 ${receiptInfo.includes(
+              "over"
+            )
                 ? "text-[var(--danger)]"
                 : "text-[var(--text-muted)]"
-            }`}
+              }`}
           >
             {receiptInfo}
           </p>
         )}
+
+
+        {scanningReceipt && (
+  <div className="mt-4 rounded-[14px] border border-[var(--border)] bg-[var(--background)] p-4">
+    <div className="flex items-center justify-between gap-3">
+      <div>
+        <p className="text-xs font-semibold">
+          Smart receipt scan
+        </p>
+
+        <p className="mt-1 text-xs text-[var(--text-muted)]">
+          {ocrStatus}
+        </p>
+      </div>
+
+      <span className="text-xs font-semibold text-[var(--accent)]">
+        {ocrProgress}%
+      </span>
+    </div>
+
+    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--surface-raised)]">
+      <div
+        className="h-full rounded-full bg-[var(--accent)] transition-all"
+        style={{
+          width: `${Math.max(
+            4,
+            ocrProgress
+          )}%`,
+        }}
+      />
+    </div>
+  </div>
+)}
+
+{ocrResult &&
+  !scanningReceipt && (
+    <div className="mt-4 rounded-[14px] border border-[var(--accent)]/25 bg-[var(--accent-soft)] p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold text-[var(--accent)]">
+            Smart scan found details
+          </p>
+
+          <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+            OCR confidence:{" "}
+            {ocrResult.confidence}%
+          </p>
+        </div>
+
+        <span className="text-lg">
+          ✨
+        </span>
+      </div>
+
+      <div className="mt-3 space-y-2 text-xs">
+        {ocrResult.title && (
+          <OcrSuggestionRow
+            label="Title"
+            value={
+              ocrResult.title
+            }
+          />
+        )}
+
+        {ocrResult.amount && (
+          <OcrSuggestionRow
+            label="Amount"
+            value={`RM ${ocrResult.amount}`}
+          />
+        )}
+
+        {ocrResult.date && (
+          <OcrSuggestionRow
+            label="Date"
+            value={
+              ocrResult.date
+            }
+          />
+        )}
+
+        {ocrResult.category && (
+          <OcrSuggestionRow
+            label="Category"
+            value={
+              ocrResult.category
+            }
+          />
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={
+          applyOcrSuggestions
+        }
+        className="mt-4 w-full rounded-[12px] bg-[var(--accent)] py-3 text-xs font-semibold text-[#0b0c0e]"
+      >
+        Use detected details
+      </button>
+
+      <p className="mt-2 text-center text-[10px] leading-4 text-[var(--text-muted)]">
+        Check the detected details before saving.
+      </p>
+    </div>
+  )}
       </section>
 
       {/* NOTES */}
@@ -1075,18 +1339,21 @@ export default function ExpenseForm({
         <button
           type="submit"
           disabled={
-            pending ||
-            compressingReceipt ||
-            selectedMembers.length ===
-              0
-          }
+  pending ||
+  compressingReceipt ||
+  scanningReceipt ||
+  selectedMembers.length ===
+    0
+}
           className="rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[var(--surface-raised)] disabled:text-[var(--text-muted)]"
         >
           {compressingReceipt
-            ? "Preparing..."
-            : pending
-            ? "Saving..."
-            : "Save expense"}
+  ? "Preparing..."
+  : scanningReceipt
+  ? "Scanning..."
+  : pending
+  ? "Saving..."
+  : "Save expense"}
         </button>
       </div>
     </form>
@@ -1138,7 +1405,7 @@ function SplitInputRow({
         }
         placeholder={
           suffix ===
-          "shares"
+            "shares"
             ? "1"
             : "0"
         }
@@ -1164,8 +1431,8 @@ function SplitSummary({
   current: number;
   target: number;
   type:
-    | "money"
-    | "percentage";
+  | "money"
+  | "percentage";
 }) {
   const valid =
     Math.abs(
@@ -1174,38 +1441,35 @@ function SplitSummary({
 
   return (
     <div
-      className={`rounded-[14px] border px-4 py-3 ${
-        valid
+      className={`rounded-[14px] border px-4 py-3 ${valid
           ? "border-[var(--accent)]/30 bg-[var(--accent-soft)]"
           : "border-[var(--warning)]/25 bg-[var(--warning-soft)]"
-      }`}
+        }`}
     >
       <div className="flex items-center justify-between gap-4">
         <span
-          className={`text-xs ${
-            valid
+          className={`text-xs ${valid
               ? "text-[var(--accent)]"
               : "text-[var(--warning)]"
-          }`}
+            }`}
         >
           {label}
         </span>
 
         <span
-          className={`text-sm font-semibold ${
-            valid
+          className={`text-sm font-semibold ${valid
               ? "text-[var(--accent)]"
               : "text-[var(--warning)]"
-          }`}
+            }`}
         >
           {type ===
-          "money"
+            "money"
             ? `RM ${current.toFixed(
-                2
-              )}`
+              2
+            )}`
             : `${current.toFixed(
-                2
-              )}%`}
+              2
+            )}%`}
         </span>
       </div>
 
@@ -1213,13 +1477,33 @@ function SplitSummary({
         target > 0 && (
           <p className="mt-2 text-xs text-[var(--warning)]">
             {type ===
-            "money"
+              "money"
               ? `Must equal RM ${target.toFixed(
-                  2
-                )}`
+                2
+              )}`
               : "Must equal 100%"}
           </p>
         )}
+    </div>
+  );
+}
+
+function OcrSuggestionRow({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <span className="text-[var(--text-muted)]">
+        {label}
+      </span>
+
+      <span className="max-w-[65%] text-right font-medium text-[var(--text-secondary)]">
+        {value}
+      </span>
     </div>
   );
 }
