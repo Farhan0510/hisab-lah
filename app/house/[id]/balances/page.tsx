@@ -1,0 +1,691 @@
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
+import BottomNav from "../bottom-nav";
+
+import {
+  calculateBalances,
+  simplifyDebts,
+} from "@/lib/balances";
+
+function money(amount: number) {
+  const absolute = Math.abs(amount).toFixed(2);
+
+  if (amount < 0) {
+    return `-RM ${absolute}`;
+  }
+
+  return `RM ${absolute}`;
+}
+
+function initials(name: string) {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (parts.length === 0) {
+    return "?";
+  }
+
+  if (parts.length === 1) {
+    return parts[0]
+      .slice(0, 1)
+      .toUpperCase();
+  }
+
+  return `${parts[0][0]}${
+    parts[parts.length - 1][0]
+  }`.toUpperCase();
+}
+
+function QrIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="6" height="6" />
+      <rect x="15" y="3" width="6" height="6" />
+      <rect x="3" y="15" width="6" height="6" />
+      <path d="M15 15h3v3h-3z" />
+      <path d="M18 18h3v3" />
+      <path d="M15 21h3" />
+      <path d="M21 15v3" />
+    </svg>
+  );
+}
+
+function PayIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M7 17 17 7" />
+      <path d="M9 7h8v8" />
+    </svg>
+  );
+}
+
+export default async function BalancesPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+
+  const supabase =
+    await createClient();
+
+  // =========================================
+  // USER
+  // =========================================
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  const { data: house } =
+    await supabase
+      .from("houses")
+      .select("id, name")
+      .eq("id", id)
+      .single();
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // MEMBERS
+  // =========================================
+
+  const { data: membersData } =
+    await supabase
+      .from("house_members")
+      .select(
+        `
+        id,
+        display_name,
+        user_id,
+        role,
+        created_at
+        `
+      )
+      .eq("house_id", id)
+      .order("created_at");
+
+  const members =
+    membersData ?? [];
+
+  const currentMember =
+    members.find(
+      (member) =>
+        member.user_id ===
+        user.id
+    );
+
+  if (!currentMember) {
+    redirect("/dashboard");
+  }
+
+  const memberMap =
+    new Map(
+      members.map(
+        (member) => [
+          member.id,
+          member.display_name,
+        ]
+      )
+    );
+
+  // =========================================
+  // EXPENSES
+  // =========================================
+
+  const { data: expensesData } =
+    await supabase
+      .from("expenses")
+      .select(
+        `
+        id,
+        title,
+        category,
+        amount,
+        paid_by,
+        expense_date,
+        notes
+        `
+      )
+      .eq("house_id", id);
+
+  const expenses =
+    expensesData ?? [];
+
+  // =========================================
+  // SPLITS
+  // =========================================
+
+  let splits: {
+    expense_id: string;
+    member_id: string;
+    amount_owed:
+      | number
+      | string;
+  }[] = [];
+
+  const expenseIds =
+    expenses.map(
+      (expense) =>
+        expense.id
+    );
+
+  if (
+    expenseIds.length > 0
+  ) {
+    const {
+      data: splitData,
+    } = await supabase
+      .from(
+        "expense_splits"
+      )
+      .select(
+        `
+        expense_id,
+        member_id,
+        amount_owed
+        `
+      )
+      .in(
+        "expense_id",
+        expenseIds
+      );
+
+    splits =
+      splitData ?? [];
+  }
+
+  // =========================================
+  // SETTLEMENTS
+  // =========================================
+
+  const {
+    data: settlementsData,
+  } = await supabase
+    .from("settlements")
+    .select(
+      `
+      id,
+      from_member,
+      to_member,
+      amount,
+      settlement_date
+      `
+    )
+    .eq("house_id", id);
+
+  const settlements =
+    settlementsData ?? [];
+
+  // =========================================
+  // CALCULATE BALANCES
+  // =========================================
+
+  const balances =
+    calculateBalances(
+      members,
+      expenses,
+      splits,
+      settlements
+    );
+
+  const debts =
+    simplifyDebts(
+      balances
+    );
+
+  const currentBalance =
+    balances[
+      currentMember.id
+    ] || 0;
+
+  const debtsYouOwe =
+    debts.filter(
+      (debt) =>
+        debt.fromMemberId ===
+        currentMember.id
+    );
+
+  const debtsOwedToYou =
+    debts.filter(
+      (debt) =>
+        debt.toMemberId ===
+        currentMember.id
+    );
+
+  // =========================================
+  // PAYMENT METHODS
+  // =========================================
+
+  const memberIds =
+    members.map(
+      (member) =>
+        member.id
+    );
+
+  let paymentMethods: {
+    house_member_id: string;
+    provider: string;
+    qr_path: string;
+  }[] = [];
+
+  if (
+    memberIds.length > 0
+  ) {
+    const {
+      data: paymentMethodsData,
+    } = await supabase
+      .from(
+        "member_payment_methods"
+      )
+      .select(
+        `
+        house_member_id,
+        provider,
+        qr_path
+        `
+      )
+      .in(
+        "house_member_id",
+        memberIds
+      );
+
+    paymentMethods =
+      paymentMethodsData ?? [];
+  }
+
+  const paymentMethodMap =
+    new Map(
+      paymentMethods.map(
+        (method) => [
+          method.house_member_id,
+          method,
+        ]
+      )
+    );
+
+  // =========================================
+  // PAGE
+  // =========================================
+
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-5 pb-8 pt-7 text-[var(--text-primary)]">
+      <div className="mx-auto max-w-md pb-28">
+
+        {/* HEADER */}
+
+        <header>
+          <p className="text-[12px] font-medium text-[var(--text-muted)]">
+            {house.name}
+          </p>
+
+          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.035em]">
+            Balances
+          </h1>
+
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            See what you owe and what others owe you.
+          </p>
+        </header>
+
+        {/* BALANCE HERO */}
+
+        <section className="relative mt-6 overflow-hidden rounded-[22px] border border-[var(--border)] bg-gradient-to-br from-[var(--surface-raised)] to-[var(--surface)] p-5">
+          <div className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-[var(--accent)] opacity-[0.08] blur-3xl" />
+
+          <div className="relative">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+              {currentBalance > 0
+                ? "You are owed"
+                : currentBalance < 0
+                ? "You owe"
+                : "Your balance"}
+            </p>
+
+            <p
+              className={`mt-3 text-[36px] font-semibold leading-none tracking-[-0.045em] ${
+                currentBalance > 0
+                  ? "text-[var(--accent)]"
+                  : currentBalance < 0
+                  ? "text-[var(--danger)]"
+                  : "text-[var(--text-primary)]"
+              }`}
+              style={{
+                fontVariantNumeric:
+                  "tabular-nums",
+              }}
+            >
+              {money(
+                currentBalance
+              )}
+            </p>
+
+            <p className="mt-3 text-sm text-[var(--text-secondary)]">
+              {currentBalance > 0
+                ? "Roommates should pay you back."
+                : currentBalance < 0
+                ? "You have outstanding repayments."
+                : "You are fully settled."}
+            </p>
+
+            <Link
+              href={`/house/${id}/payment-method`}
+              className="mt-5 inline-flex items-center gap-2 rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] px-4 py-3 text-sm font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)] active:scale-[0.98]"
+            >
+              <QrIcon />
+              Manage payment QR
+            </Link>
+          </div>
+        </section>
+
+        {/* YOU OWE */}
+
+        <section className="mt-8">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+              You owe
+            </h2>
+
+            <span className="text-xs text-[var(--text-muted)]">
+              {debtsYouOwe.length}
+            </span>
+          </div>
+
+          {debtsYouOwe.length === 0 ? (
+            <div className="mt-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-5">
+              <p className="text-sm text-[var(--text-muted)]">
+                You do not owe anyone right now.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-3 space-y-3">
+              {debtsYouOwe.map(
+                (debt) => {
+                  const name =
+                    memberMap.get(
+                      debt.toMemberId
+                    ) || "Unknown";
+
+                  const hasQr =
+                    paymentMethodMap.has(
+                      debt.toMemberId
+                    );
+
+                  return (
+                    <div
+                      key={`${debt.fromMemberId}-${debt.toMemberId}`}
+                      className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]"
+                    >
+                      <div className="flex items-center gap-3 px-4 py-4">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-sm font-semibold text-[var(--text-secondary)]">
+                          {initials(
+                            name
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold">
+                            {name}
+                          </p>
+
+                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                            You owe
+                          </p>
+                        </div>
+
+                        <p
+                          className="shrink-0 text-base font-semibold text-[var(--danger)]"
+                          style={{
+                            fontVariantNumeric:
+                              "tabular-nums",
+                          }}
+                        >
+                          {money(
+                            debt.amount
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 border-t border-[var(--border)] p-3">
+                        {hasQr ? (
+                          <Link
+                            href={`/house/${id}/pay/${debt.toMemberId}?amount=${debt.amount}`}
+                            className="flex items-center justify-center gap-2 rounded-[13px] bg-[var(--accent)] px-3 py-3 text-sm font-semibold text-[#0b0d10] transition active:scale-[0.98]"
+                          >
+                            <PayIcon />
+                            Pay now
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled
+                            className="rounded-[13px] bg-[var(--surface-raised)] px-3 py-3 text-sm font-medium text-[var(--text-muted)]"
+                          >
+                            No QR available
+                          </button>
+                        )}
+
+                        <Link
+                          href={`/house/${id}/settlements/new?from=${currentMember.id}&to=${debt.toMemberId}&amount=${debt.amount}`}
+                          className="rounded-[13px] border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-3 text-center text-sm font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)] active:scale-[0.98]"
+                        >
+                          Record payment
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* OWED TO YOU */}
+
+        <section className="mt-8">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+              Owed to you
+            </h2>
+
+            <span className="text-xs text-[var(--text-muted)]">
+              {
+                debtsOwedToYou.length
+              }
+            </span>
+          </div>
+
+          {debtsOwedToYou.length === 0 ? (
+            <div className="mt-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-5">
+              <p className="text-sm text-[var(--text-muted)]">
+                Nobody currently owes you.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-3 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+              {debtsOwedToYou.map(
+                (
+                  debt,
+                  index
+                ) => {
+                  const name =
+                    memberMap.get(
+                      debt.fromMemberId
+                    ) || "Unknown";
+
+                  return (
+                    <div
+                      key={`${debt.fromMemberId}-${debt.toMemberId}`}
+                      className={`flex items-center gap-3 px-4 py-4 ${
+                        index > 0
+                          ? "border-t border-[var(--border)]"
+                          : ""
+                      }`}
+                    >
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-sm font-semibold text-[var(--text-secondary)]">
+                        {initials(
+                          name
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">
+                          {name}
+                        </p>
+
+                        <p className="mt-1 text-xs text-[var(--text-muted)]">
+                          owes you
+                        </p>
+                      </div>
+
+                      <p
+                        className="shrink-0 text-base font-semibold text-[var(--accent)]"
+                        style={{
+                          fontVariantNumeric:
+                            "tabular-nums",
+                        }}
+                      >
+                        {money(
+                          debt.amount
+                        )}
+                      </p>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* EVERYONE */}
+
+        <section className="mt-8">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+              Everyone
+            </h2>
+
+            <span className="text-xs text-[var(--text-muted)]">
+              {members.length} members
+            </span>
+          </div>
+
+          <div className="mt-3 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+            {members.map(
+              (
+                member,
+                index
+              ) => {
+                const balance =
+                  balances[
+                    member.id
+                  ] || 0;
+
+                return (
+                  <div
+                    key={
+                      member.id
+                    }
+                    className={`flex items-center gap-3 px-4 py-4 ${
+                      index > 0
+                        ? "border-t border-[var(--border)]"
+                        : ""
+                    }`}
+                  >
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-xs font-semibold text-[var(--text-secondary)]">
+                      {initials(
+                        member.display_name
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="truncate text-sm font-semibold">
+                          {
+                            member.display_name
+                          }
+                        </p>
+
+                        {member.id ===
+                          currentMember.id && (
+                          <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[9px] font-medium text-[var(--accent)]">
+                            You
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-1 text-xs text-[var(--text-muted)]">
+                        {balance > 0
+                          ? "Should receive"
+                          : balance < 0
+                          ? "Owes"
+                          : "Settled"}
+                      </p>
+                    </div>
+
+                    <p
+                      className={`shrink-0 text-sm font-semibold ${
+                        balance > 0
+                          ? "text-[var(--accent)]"
+                          : balance < 0
+                          ? "text-[var(--danger)]"
+                          : "text-[var(--text-muted)]"
+                      }`}
+                      style={{
+                        fontVariantNumeric:
+                          "tabular-nums",
+                      }}
+                    >
+                      {balance > 0 &&
+                        "+"}
+                      {money(
+                        balance
+                      )}
+                    </p>
+                  </div>
+                );
+              }
+            )}
+          </div>
+        </section>
+
+        <BottomNav
+          houseId={id}
+        />
+      </div>
+    </main>
+  );
+}

@@ -1,0 +1,1064 @@
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
+import BottomNav from "./bottom-nav";
+
+import {
+  calculateBalances,
+  simplifyDebts,
+} from "@/lib/balances";
+
+function categoryEmoji(category: string) {
+  const icons: Record<string, string> = {
+    rent: "🏠",
+    electricity: "⚡",
+    water: "💧",
+    wifi: "📶",
+    food: "🍔",
+    groceries: "🛒",
+    transport: "🚗",
+    household: "🧹",
+    other: "📦",
+  };
+
+  return icons[category] || "📦";
+}
+
+function money(amount: number) {
+  const absolute = Math.abs(amount).toFixed(2);
+
+  if (amount < 0) {
+    return `-RM ${absolute}`;
+  }
+
+  return `RM ${absolute}`;
+}
+
+function initials(name: string) {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (parts.length === 0) {
+    return "?";
+  }
+
+  if (parts.length === 1) {
+    return parts[0]
+      .slice(0, 1)
+      .toUpperCase();
+  }
+
+  return `${parts[0][0]}${
+    parts[parts.length - 1][0]
+  }`.toUpperCase();
+}
+
+function formatDate(date: string) {
+  return new Intl.DateTimeFormat(
+    "en-MY",
+    {
+      day: "numeric",
+      month: "short",
+    }
+  ).format(
+    new Date(`${date}T12:00:00`)
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg
+      width="21"
+      height="21"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+function PayIcon() {
+  return (
+    <svg
+      width="21"
+      height="21"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M7 17 17 7" />
+      <path d="M9 7h8v8" />
+    </svg>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect
+        x="3"
+        y="5"
+        width="18"
+        height="16"
+        rx="2"
+      />
+      <path d="M16 3v4" />
+      <path d="M8 3v4" />
+      <path d="M3 10h18" />
+    </svg>
+  );
+}
+
+function ChartIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 19V9" />
+      <path d="M10 19V5" />
+      <path d="M16 19v-7" />
+      <path d="M22 19V2" />
+    </svg>
+  );
+}
+
+function SettingsIcon() {
+  return (
+    <svg
+      width="19"
+      height="19"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="3"
+      />
+
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
+  );
+}
+
+export default async function HousePage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+
+  const supabase =
+    await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  const {
+    data: house,
+    error: houseError,
+  } = await supabase
+    .from("houses")
+    .select("*")
+    .eq("id", id)
+    .single();
+
+  if (
+    houseError ||
+    !house
+  ) {
+    return (
+      <main className="min-h-screen bg-[var(--background)] px-5 py-10 text-[var(--text-primary)]">
+        <div className="mx-auto max-w-md">
+          <p>
+            House not found.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  // =========================================
+  // MEMBERS
+  // =========================================
+
+  const {
+    data: membersData,
+  } = await supabase
+    .from("house_members")
+    .select(
+      "id, display_name, user_id, role, created_at"
+    )
+    .eq("house_id", id)
+    .order("created_at");
+
+  const members =
+    membersData ?? [];
+
+  // =========================================
+  // EXPENSES
+  // =========================================
+
+  const {
+    data: expensesData,
+  } = await supabase
+    .from("expenses")
+    .select(
+      `
+      id,
+      title,
+      category,
+      amount,
+      paid_by,
+      expense_date,
+      notes,
+      receipt_url,
+      created_at,
+      created_by
+      `
+    )
+    .eq("house_id", id)
+    .order(
+      "expense_date",
+      {
+        ascending: false,
+      }
+    )
+    .order(
+      "created_at",
+      {
+        ascending: false,
+      }
+    );
+
+  const expenses =
+    expensesData ?? [];
+
+  // =========================================
+  // EXPENSE SPLITS
+  // =========================================
+
+  let splits: {
+    expense_id: string;
+    member_id: string;
+    amount_owed:
+      | number
+      | string;
+  }[] = [];
+
+  const expenseIds =
+    expenses.map(
+      (expense) =>
+        expense.id
+    );
+
+  if (
+    expenseIds.length > 0
+  ) {
+    const {
+      data: splitData,
+    } = await supabase
+      .from(
+        "expense_splits"
+      )
+      .select(
+        "expense_id, member_id, amount_owed"
+      )
+      .in(
+        "expense_id",
+        expenseIds
+      );
+
+    splits =
+      splitData ?? [];
+  }
+
+  // =========================================
+  // SETTLEMENTS
+  // =========================================
+
+  const {
+    data: settlementsData,
+  } = await supabase
+    .from("settlements")
+    .select(
+      `
+      id,
+      from_member,
+      to_member,
+      amount,
+      settlement_date,
+      notes,
+      created_at,
+      created_by
+      `
+    )
+    .eq("house_id", id)
+    .order(
+      "settlement_date",
+      {
+        ascending: false,
+      }
+    )
+    .order(
+      "created_at",
+      {
+        ascending: false,
+      }
+    );
+
+  const settlements =
+    settlementsData ?? [];
+
+  // =========================================
+  // BALANCES
+  // =========================================
+
+  const balances =
+    calculateBalances(
+      members,
+      expenses,
+      splits,
+      settlements
+    );
+
+  const debts =
+    simplifyDebts(
+      balances
+    );
+
+  const memberMap =
+    new Map(
+      members.map(
+        (member) => [
+          member.id,
+          member.display_name,
+        ]
+      )
+    );
+
+  const currentMember =
+    members.find(
+      (member) =>
+        member.user_id ===
+        user.id
+    );
+
+  const currentBalance =
+    currentMember
+      ? balances[
+          currentMember.id
+        ] || 0
+      : 0;
+
+  // =========================================
+  // THIS MONTH
+  // =========================================
+
+  const malaysiaDateParts =
+    new Intl.DateTimeFormat(
+      "en-CA",
+      {
+        timeZone:
+          "Asia/Kuala_Lumpur",
+        year: "numeric",
+        month: "2-digit",
+      }
+    ).formatToParts(
+      new Date()
+    );
+
+  const currentYear =
+    malaysiaDateParts.find(
+      (part) =>
+        part.type === "year"
+    )?.value;
+
+  const currentMonth =
+    malaysiaDateParts.find(
+      (part) =>
+        part.type === "month"
+    )?.value;
+
+  const currentMonthKey =
+    `${currentYear}-${currentMonth}`;
+
+  const monthlyExpenses =
+    expenses.filter(
+      (expense) =>
+        expense.expense_date.startsWith(
+          currentMonthKey
+        )
+    );
+
+  const monthlySpending =
+    monthlyExpenses.reduce(
+      (total, expense) =>
+        total +
+        Number(
+          expense.amount
+        ),
+      0
+    );
+
+  // =========================================
+  // PAGE
+  // =========================================
+
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-5 pb-8 pt-7 text-[var(--text-primary)]">
+      <div className="mx-auto max-w-md pb-24">
+
+        {/* HEADER */}
+
+        <header className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[12px] font-medium tracking-[0.04em] text-[var(--text-muted)]">
+              HouseSplit
+            </p>
+
+            <h1 className="mt-1 truncate text-[28px] font-semibold tracking-[-0.035em]">
+              {house.name}
+            </h1>
+          </div>
+
+          <Link
+            href={`/house/${id}/settings`}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)] active:scale-95"
+            aria-label="House settings"
+          >
+            <SettingsIcon />
+          </Link>
+        </header>
+
+        {/* BALANCE HERO */}
+
+        <section className="relative mt-6 overflow-hidden rounded-[22px] border border-[var(--border)] bg-gradient-to-br from-[var(--surface-raised)] to-[var(--surface)] p-5">
+          <div className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-[var(--accent)] opacity-[0.10] blur-3xl" />
+
+          <div className="relative">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+              {currentBalance > 0
+                ? "You are owed"
+                : currentBalance < 0
+                ? "You owe"
+                : "Your balance"}
+            </p>
+
+            <p
+              className={`mt-3 text-[36px] font-semibold leading-none tracking-[-0.045em] ${
+                currentBalance > 0
+                  ? "text-[var(--accent)]"
+                  : currentBalance < 0
+                  ? "text-[var(--danger)]"
+                  : "text-[var(--text-primary)]"
+              }`}
+              style={{
+                fontVariantNumeric:
+                  "tabular-nums",
+              }}
+            >
+              {money(
+                currentBalance
+              )}
+            </p>
+
+            <div className="mt-3 flex items-center gap-2">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  currentBalance > 0
+                    ? "bg-[var(--accent)]"
+                    : currentBalance < 0
+                    ? "bg-[var(--danger)]"
+                    : "bg-[var(--text-muted)]"
+                }`}
+              />
+
+              <p className="text-sm text-[var(--text-secondary)]">
+                {currentBalance > 0
+                  ? "Roommates owe you money"
+                  : currentBalance < 0
+                  ? "You have outstanding balances"
+                  : "Everyone is settled"}
+              </p>
+            </div>
+
+            <div className="mt-5 flex items-center justify-between border-t border-[var(--border)] pt-4">
+              <div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  House spending this month
+                </p>
+
+                <p
+                  className="mt-1 font-semibold"
+                  style={{
+                    fontVariantNumeric:
+                      "tabular-nums",
+                  }}
+                >
+                  RM{" "}
+                  {monthlySpending.toFixed(
+                    2
+                  )}
+                </p>
+              </div>
+
+              <Link
+                href={`/house/${id}/insights`}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--text-secondary)] transition active:scale-95"
+                aria-label="View insights"
+              >
+                <ChartIcon />
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* PRIMARY ACTIONS */}
+
+        <section className="mt-4">
+          <div className="grid grid-cols-[1.15fr_1fr] gap-3">
+            <Link
+              href={`/house/${id}/expenses/new`}
+              className="flex min-h-[112px] flex-col justify-between rounded-[18px] bg-[var(--accent)] p-4 text-[#0b0d10] transition active:scale-[0.98]"
+            >
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-black/10">
+                <PlusIcon />
+              </div>
+
+              <div>
+                <p className="font-semibold">
+                  Add expense
+                </p>
+
+                <p className="mt-1 text-xs opacity-70">
+                  Split a new cost
+                </p>
+              </div>
+            </Link>
+
+            <Link
+              href={`/house/${id}/balances`}
+              className="flex min-h-[112px] flex-col justify-between rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4 transition active:scale-[0.98]"
+            >
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface-raised)] text-[var(--accent)]">
+                <PayIcon />
+              </div>
+
+              <div>
+                <p className="font-semibold">
+                  Pay roommate
+                </p>
+
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  Settle what you owe
+                </p>
+              </div>
+            </Link>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <Link
+              href={`/house/${id}/recurring`}
+              className="flex items-center justify-between rounded-[16px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 transition hover:bg-[var(--surface-hover)] active:scale-[0.98]"
+            >
+              <div className="flex items-center gap-3">
+                <span className="text-[var(--warning)]">
+                  <CalendarIcon />
+                </span>
+
+                <div>
+                  <p className="text-sm font-medium">
+                    Recurring
+                  </p>
+
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    Bills & rent
+                  </p>
+                </div>
+              </div>
+
+              <span className="text-[var(--text-muted)]">
+                ›
+              </span>
+            </Link>
+
+            <Link
+              href={`/house/${id}/insights`}
+              className="flex items-center justify-between rounded-[16px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 transition hover:bg-[var(--surface-hover)] active:scale-[0.98]"
+            >
+              <div className="flex items-center gap-3">
+                <span className="text-[var(--accent)]">
+                  <ChartIcon />
+                </span>
+
+                <div>
+                  <p className="text-sm font-medium">
+                    Insights
+                  </p>
+
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    Spending stats
+                  </p>
+                </div>
+              </div>
+
+              <span className="text-[var(--text-muted)]">
+                ›
+              </span>
+            </Link>
+          </div>
+        </section>
+
+        {/* WHO OWES WHO */}
+
+        <section className="mt-8">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+              Who owes who
+            </h2>
+
+            <Link
+              href={`/house/${id}/balances`}
+              className="text-xs font-medium text-[var(--accent)]"
+            >
+              See all
+            </Link>
+          </div>
+
+          {debts.length === 0 ? (
+            <div className="mt-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-5">
+              <p className="font-medium">
+                Everyone is settled 🎉
+              </p>
+
+              <p className="mt-1 text-sm text-[var(--text-muted)]">
+                No outstanding balances right now.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-3 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+              {debts
+                .slice(0, 4)
+                .map(
+                  (
+                    debt,
+                    index
+                  ) => {
+                    const fromName =
+                      memberMap.get(
+                        debt.fromMemberId
+                      ) || "Unknown";
+
+                    const toName =
+                      memberMap.get(
+                        debt.toMemberId
+                      ) || "Unknown";
+
+                    return (
+                      <Link
+                        key={`${debt.fromMemberId}-${debt.toMemberId}-${index}`}
+                        href={`/house/${id}/balances`}
+                        className={`flex items-center gap-3 px-4 py-3.5 transition hover:bg-[var(--surface-hover)] ${
+                          index > 0
+                            ? "border-t border-[var(--border)]"
+                            : ""
+                        }`}
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-xs font-semibold text-[var(--text-secondary)]">
+                          {initials(
+                            fromName
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold">
+                            {fromName}
+                          </p>
+
+                          <p className="mt-0.5 truncate text-xs text-[var(--text-muted)]">
+                            owes{" "}
+                            <span className="text-[var(--text-secondary)]">
+                              {toName}
+                            </span>
+                          </p>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          <p
+                            className="text-sm font-semibold text-[var(--danger)]"
+                            style={{
+                              fontVariantNumeric:
+                                "tabular-nums",
+                            }}
+                          >
+                            {money(
+                              debt.amount
+                            )}
+                          </p>
+
+                          <p className="mt-0.5 text-[9px] uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                            Owes
+                          </p>
+                        </div>
+
+                        <span className="text-[var(--text-muted)]">
+                          ›
+                        </span>
+                      </Link>
+                    );
+                  }
+                )}
+            </div>
+          )}
+        </section>
+
+        {/* MONTH SUMMARY */}
+
+        <section className="mt-8">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+              This month
+            </h2>
+
+            <Link
+              href={`/house/${id}/insights`}
+              className="text-xs font-medium text-[var(--accent)]"
+            >
+              Insights
+            </Link>
+          </div>
+
+          <Link
+            href={`/house/${id}/insights`}
+            className="mt-3 block rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4 transition hover:bg-[var(--surface-hover)] active:scale-[0.99]"
+          >
+            <div className="grid grid-cols-2 divide-x divide-[var(--border)]">
+              <div className="pr-4">
+                <p className="text-xs text-[var(--text-muted)]">
+                  Total spent
+                </p>
+
+                <p
+                  className="mt-1.5 text-lg font-semibold"
+                  style={{
+                    fontVariantNumeric:
+                      "tabular-nums",
+                  }}
+                >
+                  RM{" "}
+                  {monthlySpending.toFixed(
+                    2
+                  )}
+                </p>
+              </div>
+
+              <div className="pl-4">
+                <p className="text-xs text-[var(--text-muted)]">
+                  Expenses
+                </p>
+
+                <p className="mt-1.5 text-lg font-semibold">
+                  {
+                    monthlyExpenses.length
+                  }
+                </p>
+              </div>
+            </div>
+          </Link>
+        </section>
+
+        {/* RECENT EXPENSES */}
+
+        <section className="mt-8">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+              Recent expenses
+            </h2>
+
+            <Link
+              href={`/house/${id}/expenses`}
+              className="text-xs font-medium text-[var(--accent)]"
+            >
+              View all
+            </Link>
+          </div>
+
+          {expenses.length === 0 ? (
+            <div className="mt-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-5 text-center">
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-raised)]">
+                🧾
+              </div>
+
+              <p className="mt-3 font-medium">
+                No expenses yet
+              </p>
+
+              <p className="mt-1 text-sm text-[var(--text-muted)]">
+                Add your first shared expense to start tracking balances.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-3 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+              {expenses
+                .slice(0, 4)
+                .map(
+                  (
+                    expense,
+                    index
+                  ) => (
+                    <Link
+                      key={
+                        expense.id
+                      }
+                      href={`/house/${id}/expenses/${expense.id}`}
+                      className={`flex items-center gap-3 px-4 py-3.5 transition hover:bg-[var(--surface-hover)] ${
+                        index > 0
+                          ? "border-t border-[var(--border)]"
+                          : ""
+                      }`}
+                    >
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] bg-[var(--surface-raised)] text-base">
+                        {categoryEmoji(
+                          expense.category
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-semibold">
+                            {
+                              expense.title
+                            }
+                          </p>
+
+                          {expense.receipt_url && (
+                            <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[9px] font-medium text-[var(--accent)]">
+                              Receipt
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="mt-1 truncate text-xs text-[var(--text-muted)]">
+                          {formatDate(
+                            expense.expense_date
+                          )}
+                          {" · "}
+                          Paid by{" "}
+                          {memberMap.get(
+                            expense.paid_by
+                          ) ||
+                            "Unknown"}
+                        </p>
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        <p
+                          className="text-sm font-semibold"
+                          style={{
+                            fontVariantNumeric:
+                              "tabular-nums",
+                          }}
+                        >
+                          {money(
+                            Number(
+                              expense.amount
+                            )
+                          )}
+                        </p>
+                      </div>
+
+                      <span className="text-[var(--text-muted)]">
+                        ›
+                      </span>
+                    </Link>
+                  )
+                )}
+            </div>
+          )}
+        </section>
+
+        {/* RECENT PAYMENTS */}
+
+        <section className="mt-8">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+              Recent payments
+            </h2>
+
+            <Link
+              href={`/house/${id}/activity?filter=payments`}
+              className="text-xs font-medium text-[var(--accent)]"
+            >
+              Activity
+            </Link>
+          </div>
+
+          {settlements.length === 0 ? (
+            <div className="mt-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-5 text-center">
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-raised)]">
+                💸
+              </div>
+
+              <p className="mt-3 font-medium">
+                No payments yet
+              </p>
+
+              <p className="mt-1 text-sm text-[var(--text-muted)]">
+                Repayments between roommates will appear here.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-3 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+              {settlements
+                .slice(0, 3)
+                .map(
+                  (
+                    settlement,
+                    index
+                  ) => {
+                    const fromName =
+                      memberMap.get(
+                        settlement.from_member
+                      ) ||
+                      "Unknown";
+
+                    const toName =
+                      memberMap.get(
+                        settlement.to_member
+                      ) ||
+                      "Unknown";
+
+                    return (
+                      <Link
+                        key={
+                          settlement.id
+                        }
+                        href={`/house/${id}/settlements/${settlement.id}`}
+                        className={`flex items-center gap-3 px-4 py-3.5 transition hover:bg-[var(--surface-hover)] ${
+                          index > 0
+                            ? "border-t border-[var(--border)]"
+                            : ""
+                        }`}
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+                          <PayIcon />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold">
+                            {fromName}
+                            {" → "}
+                            {toName}
+                          </p>
+
+                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                            {formatDate(
+                              settlement.settlement_date
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          <p
+                            className="text-sm font-semibold text-[var(--accent)]"
+                            style={{
+                              fontVariantNumeric:
+                                "tabular-nums",
+                            }}
+                          >
+                            {money(
+                              Number(
+                                settlement.amount
+                              )
+                            )}
+                          </p>
+
+                          <p className="mt-0.5 text-[9px] uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                            Payment
+                          </p>
+                        </div>
+
+                        <span className="text-[var(--text-muted)]">
+                          ›
+                        </span>
+                      </Link>
+                    );
+                  }
+                )}
+            </div>
+          )}
+        </section>
+
+        {/* BALANCES SHORTCUT */}
+
+        <Link
+          href={`/house/${id}/balances`}
+          className="mt-5 flex items-center justify-between rounded-[16px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 transition hover:bg-[var(--surface-hover)] active:scale-[0.99]"
+        >
+          <div>
+            <p className="text-sm font-medium">
+              All balances
+            </p>
+
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              Full roommate breakdown
+            </p>
+          </div>
+
+          <span className="text-lg text-[var(--accent)]">
+            →
+          </span>
+        </Link>
+
+        <BottomNav
+          houseId={id}
+        />
+      </div>
+    </main>
+  );
+}

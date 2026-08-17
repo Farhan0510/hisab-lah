@@ -1,26 +1,227 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* =========================================
+     CORE BACKGROUND
+     ========================================= */
+
+  --background: #0b0c0e;
+
+  /* Neutral graphite surfaces.
+     Intentionally less blue than the old palette. */
+
+  --surface: #151719;
+  --surface-raised: #1d2023;
+  --surface-hover: #25292d;
+
+  /* Borders */
+
+  --border: #303438;
+  --border-strong: #41464c;
+
+  /* Text */
+
+  --text-primary: #f5f6f7;
+  --text-secondary: #b8bdc3;
+  --text-muted: #7e858d;
+
+  /* Positive / primary */
+
+  --accent: #72d391;
+  --accent-strong: #55bd78;
+  --accent-soft: #173221;
+
+  /* Danger */
+
+  --danger: #f17979;
+  --danger-soft: #321a1a;
+
+  /* Warning */
+
+  --warning: #e8bd6d;
+  --warning-soft: #302817;
+
+  --radius-card: 18px;
 }
 
 @theme inline {
   --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-foreground: var(--text-primary);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* =========================================
+   RESET
+   ========================================= */
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: var(--background);
 }
 
 body {
+  min-height: 100vh;
+  margin: 0;
+
   background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--text-primary);
+
+  font-family:
+    var(--font-geist-sans),
+    Arial,
+    Helvetica,
+    sans-serif;
+
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* =========================================
+   TEXT SELECTION
+   ========================================= */
+
+::selection {
+  background: rgba(114, 211, 145, 0.22);
+  color: var(--text-primary);
+}
+
+/* =========================================
+   FORM ELEMENTS
+   ========================================= */
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+input,
+select,
+textarea {
+  color-scheme: dark;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Remove browser autofill colour pollution */
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+textarea:-webkit-autofill:hover,
+textarea:-webkit-autofill:focus,
+select:-webkit-autofill,
+select:-webkit-autofill:hover,
+select:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text-primary);
+  -webkit-box-shadow:
+    0 0 0 1000px var(--surface) inset;
+  caret-color: var(--text-primary);
+  transition:
+    background-color 9999s ease-out 0s;
+}
+
+/* =========================================
+   SELECTS
+   ========================================= */
+
+select {
+  background-color: var(--surface);
+}
+
+option {
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+/* =========================================
+   DATE INPUT
+   ========================================= */
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+/* =========================================
+   FILE INPUT
+   ========================================= */
+
+input[type="file"] {
+  color: var(--text-secondary);
+}
+
+/* =========================================
+   ACCESSIBILITY / FOCUS
+   ========================================= */
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* =========================================
+   SCROLLBAR
+   ========================================= */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color:
+    var(--surface-raised)
+    var(--background);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--background);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--surface-raised);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--surface-hover);
+}
+
+/* =========================================
+   MOBILE / PWA
+   ========================================= */
+
+@media (max-width: 640px) {
+  html,
+  body {
+    background: var(--background);
+  }
+
+  body {
+    overscroll-behavior-y: none;
+  }
 }

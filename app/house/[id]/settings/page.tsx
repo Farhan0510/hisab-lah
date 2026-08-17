@@ -1,0 +1,530 @@
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
+import LogoutButton from "./logout-button";
+import AddMemberForm from "../add-member-form";
+import InviteCode from "../invite-code";
+import BottomNav from "../bottom-nav";
+import ProfileForm from "./profile-form";
+import PasswordForm from "./password-form";
+import RoommateControls from "./roommate-controls";
+import HouseNameForm from "./house-name-form";
+
+function initials(name: string) {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (parts.length === 0) {
+    return "?";
+  }
+
+  if (parts.length === 1) {
+    return parts[0]
+      .slice(0, 1)
+      .toUpperCase();
+  }
+
+  return `${parts[0][0]}${
+    parts[parts.length - 1][0]
+  }`.toUpperCase();
+}
+
+function QrIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="6" height="6" />
+      <rect x="15" y="3" width="6" height="6" />
+      <rect x="3" y="15" width="6" height="6" />
+      <path d="M15 15h3v3h-3z" />
+      <path d="M18 18h3v3" />
+      <path d="M15 21h3" />
+      <path d="M21 15v3" />
+    </svg>
+  );
+}
+
+function ExportIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 21h14" />
+    </svg>
+  );
+}
+
+export default async function SettingsPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  const { data: house } =
+    await supabase
+      .from("houses")
+      .select(
+        `
+        id,
+        name,
+        invite_code,
+        created_by
+        `
+      )
+      .eq("id", id)
+      .single();
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // CURRENT MEMBER
+  // =========================================
+
+  const { data: currentMember } =
+    await supabase
+      .from("house_members")
+      .select(
+        `
+        id,
+        display_name,
+        role
+        `
+      )
+      .eq("house_id", id)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+  if (!currentMember) {
+    redirect("/dashboard");
+  }
+
+  const isOwner =
+    house.created_by === user.id;
+
+  // =========================================
+  // MEMBERS
+  // =========================================
+
+  const { data: membersData } =
+    await supabase
+      .from("house_members")
+      .select(
+        `
+        id,
+        display_name,
+        user_id,
+        role,
+        created_at
+        `
+      )
+      .eq("house_id", id)
+      .order("created_at");
+
+  const members =
+    membersData ?? [];
+
+  // =========================================
+  // PROFILE
+  // =========================================
+
+  const { data: profile } =
+    await supabase
+      .from("profiles")
+      .select("display_name")
+      .eq("id", user.id)
+      .maybeSingle();
+
+  const displayName =
+    profile?.display_name ||
+    currentMember.display_name;
+
+  // =========================================
+  // PAGE
+  // =========================================
+
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-5 pb-8 pt-7 text-[var(--text-primary)]">
+      <div className="mx-auto max-w-md pb-28">
+
+        {/* BACK */}
+
+        <Link
+          href={`/house/${id}`}
+          className="inline-flex items-center gap-1 text-sm text-[var(--text-muted)] transition hover:text-[var(--text-secondary)]"
+        >
+          ← Back
+        </Link>
+
+        {/* HEADER */}
+
+        <header className="mt-5">
+          <p className="text-[12px] font-medium text-[var(--text-muted)]">
+            {house.name}
+          </p>
+
+          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.035em]">
+            Settings
+          </h1>
+
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            Manage your account, roommates and house.
+          </p>
+        </header>
+
+        {/* MY ACCOUNT */}
+
+        <section className="mt-7">
+          <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+            My account
+          </p>
+
+          <div className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+            <div className="flex items-center gap-3 px-4 py-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-sm font-semibold text-[var(--text-secondary)]">
+                {initials(displayName)}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold">
+                  {displayName}
+                </p>
+
+                <p className="mt-1 truncate text-xs text-[var(--text-muted)]">
+                  {user.email}
+                </p>
+              </div>
+
+              {currentMember.role === "owner" && (
+                <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[10px] font-medium text-[var(--accent)]">
+                  Owner
+                </span>
+              )}
+            </div>
+
+            <div className="border-t border-[var(--border)] px-4 py-4">
+              <p className="mb-3 text-sm font-medium">
+                Display name
+              </p>
+
+              <ProfileForm
+                currentName={displayName}
+              />
+            </div>
+
+            <Link
+              href={`/house/${id}/payment-method`}
+              className="flex items-center gap-3 border-t border-[var(--border)] px-4 py-4 transition hover:bg-[var(--surface-hover)]"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-raised)] text-[var(--accent)]">
+                <QrIcon />
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">
+                  My payment QR
+                </p>
+
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                  DuitNow, Maybank, TNG or other
+                </p>
+              </div>
+
+              <span className="text-[var(--text-muted)]">
+                ›
+              </span>
+            </Link>
+          </div>
+        </section>
+
+        {/* INVITE */}
+
+        <section className="mt-7">
+          <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+            Invite roommates
+          </p>
+
+          <div className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <p className="text-sm font-semibold">
+              House invite
+            </p>
+
+            <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+              Share this invite so roommates can join and claim their existing profile.
+            </p>
+
+            <div className="mt-4">
+              <InviteCode
+                code={house.invite_code}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* ROOMMATES */}
+
+        <section className="mt-7">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+                Roommates
+              </p>
+
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                {members.length}{" "}
+                {members.length === 1
+                  ? "member"
+                  : "members"}
+              </p>
+            </div>
+          </div>
+
+          {isOwner && (
+            <div className="mt-3">
+              <AddMemberForm
+                houseId={id}
+              />
+            </div>
+          )}
+
+          <div className="mt-3 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+            {members.map(
+              (member, index) => {
+                const linked =
+                  Boolean(
+                    member.user_id
+                  );
+
+                return (
+                  <div
+                    key={member.id}
+                    className={`px-4 py-4 ${
+                      index > 0
+                        ? "border-t border-[var(--border)]"
+                        : ""
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+
+                      {/* AVATAR */}
+
+                      <div
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-xs font-semibold ${
+                          linked
+                            ? "border border-[var(--border)] text-[var(--text-secondary)]"
+                            : "border border-dashed border-[var(--warning)] text-[var(--warning)]"
+                        }`}
+                      >
+                        {initials(
+                          member.display_name
+                        )}
+                      </div>
+
+                      {/* MEMBER */}
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-semibold">
+                            {member.display_name}
+                          </p>
+
+                          {member.user_id ===
+                            user.id && (
+                            <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[9px] font-medium text-[var(--accent)]">
+                              You
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-1.5">
+                          {linked ? (
+                            <span className="inline-flex rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                              Linked
+                            </span>
+                          ) : (
+                            <span className="inline-flex rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--warning)]">
+                              Unclaimed
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* OWNER */}
+
+                      {member.role ===
+                        "owner" && (
+                        <span className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-1 text-[10px] font-medium text-[var(--text-secondary)]">
+                          Owner
+                        </span>
+                      )}
+                    </div>
+
+                    {/* OWNER CONTROLS */}
+
+                    {isOwner &&
+                      !member.user_id &&
+                      member.role !==
+                        "owner" && (
+                        <div className="mt-3 border-t border-[var(--border)] pt-3">
+                          <RoommateControls
+                            houseId={id}
+                            memberId={
+                              member.id
+                            }
+                            currentName={
+                              member.display_name
+                            }
+                          />
+                        </div>
+                      )}
+                  </div>
+                );
+              }
+            )}
+          </div>
+
+          {!isOwner && (
+            <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">
+              Only the house owner can add or manage placeholder roommates.
+            </p>
+          )}
+        </section>
+
+        {/* HOUSE */}
+
+        <section className="mt-7">
+          <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+            House
+          </p>
+
+          <div className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <p className="text-sm font-medium">
+              House name
+            </p>
+
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              {house.name}
+            </p>
+
+            {isOwner ? (
+              <div className="mt-4">
+                <HouseNameForm
+                  houseId={id}
+                  currentName={house.name}
+                />
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-[var(--text-muted)]">
+                Only the house owner can change the house name.
+              </p>
+            )}
+          </div>
+        </section>
+
+        {/* DATA */}
+
+        <section className="mt-7">
+          <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+            Data
+          </p>
+
+          <Link
+            href={`/house/${id}/export`}
+            className="flex items-center gap-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] px-4 py-4 transition hover:bg-[var(--surface-hover)]"
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-raised)] text-[var(--accent)]">
+              <ExportIcon />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">
+                Export house data
+              </p>
+
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                Expenses, payments, bills and roommates
+              </p>
+            </div>
+
+            <span className="text-[var(--text-muted)]">
+              ›
+            </span>
+          </Link>
+        </section>
+
+        {/* SECURITY */}
+
+        <section className="mt-7">
+          <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+            Security
+          </p>
+
+          <div className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+            <div className="px-4 py-4">
+              <p className="text-sm font-medium">
+                Signed in as
+              </p>
+
+              <p className="mt-1 break-all text-xs text-[var(--text-muted)]">
+                {user.email}
+              </p>
+            </div>
+
+            <div className="border-t border-[var(--border)] px-4 py-4">
+              <p className="mb-3 text-sm font-medium">
+                Change password
+              </p>
+
+              <PasswordForm />
+            </div>
+
+            <div className="border-t border-[var(--border)] px-4 py-4">
+              <LogoutButton />
+            </div>
+          </div>
+        </section>
+
+        <BottomNav
+          houseId={id}
+        />
+      </div>
+    </main>
+  );
+}

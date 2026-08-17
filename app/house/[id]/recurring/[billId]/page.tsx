@@ -1,0 +1,521 @@
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
+import BottomNav from "../../bottom-nav";
+
+function money(amount: number) {
+  return `RM ${Number(amount).toFixed(2)}`;
+}
+
+function frequencyLabel(value: string) {
+  if (value === "weekly") return "Every week";
+  if (value === "monthly") return "Every month";
+  if (value === "yearly") return "Every year";
+
+  return value;
+}
+
+function formatDate(date: string) {
+  return new Intl.DateTimeFormat("en-MY", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(`${date}T12:00:00`));
+}
+
+export default async function RecurringBillDetailPage({
+  params,
+}: {
+  params: Promise<{
+    id: string;
+    billId: string;
+  }>;
+}) {
+  const { id, billId } = await params;
+
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  const { data: house } = await supabase
+    .from("houses")
+    .select("id, name, created_by")
+    .eq("id", id)
+    .single();
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // MEMBERS
+  // =========================================
+
+  const { data: membersData } = await supabase
+    .from("house_members")
+    .select(
+      `
+      id,
+      display_name,
+      user_id,
+      role,
+      created_at
+      `
+    )
+    .eq("house_id", id)
+    .order("created_at");
+
+  const members = membersData ?? [];
+
+  const currentMember = members.find(
+    (member) => member.user_id === user.id
+  );
+
+  if (!currentMember) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // BILL
+  // =========================================
+
+  const { data: bill } = await supabase
+    .from("recurring_bills")
+    .select(
+      `
+      id,
+      house_id,
+      title,
+      category,
+      amount,
+      paid_by,
+      frequency,
+      next_due_date,
+      notes,
+      is_active,
+      split_method,
+      created_by,
+      created_at
+      `
+    )
+    .eq("id", billId)
+    .eq("house_id", id)
+    .single();
+
+  if (!bill) {
+    return (
+      <main className="min-h-screen bg-[var(--background)] px-5 py-8 text-[var(--text-primary)]">
+        <div className="mx-auto max-w-md">
+          <p className="text-lg font-semibold">
+            Recurring bill not found.
+          </p>
+
+          <Link
+            href={`/house/${id}/recurring`}
+            className="mt-6 inline-flex text-sm font-medium text-[var(--accent)]"
+          >
+            ← Back to recurring bills
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  // =========================================
+  // SPLITS
+  // =========================================
+
+  const { data: splitRowsData } = await supabase
+    .from("recurring_bill_splits")
+    .select(
+      `
+      id,
+      member_id,
+      split_value
+      `
+    )
+    .eq("recurring_bill_id", billId);
+
+  const splitRows = splitRowsData ?? [];
+
+  // =========================================
+  // LOOKUPS + PERMISSIONS
+  // =========================================
+
+  const memberMap = new Map(
+    members.map((member) => [
+      member.id,
+      member.display_name,
+    ])
+  );
+
+  const payerName =
+    memberMap.get(bill.paid_by) || "Unknown";
+
+  const isCreator =
+    bill.created_by === user.id;
+
+  const isOwner =
+    house.created_by === user.id;
+
+  const canManage =
+    isCreator || isOwner;
+
+  // =========================================
+  // DUE DATE
+  // =========================================
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const dueDate = new Date(
+    `${bill.next_due_date}T00:00:00`
+  );
+
+  const daysUntilDue = Math.ceil(
+    (dueDate.getTime() - today.getTime()) /
+    (1000 * 60 * 60 * 24)
+  );
+
+  const overdue =
+    bill.is_active &&
+    daysUntilDue < 0;
+
+  const dueSoon =
+    bill.is_active &&
+    daysUntilDue >= 0 &&
+    daysUntilDue <= 7;
+
+  let dueLabel = formatDate(
+    bill.next_due_date
+  );
+
+  if (overdue) {
+    const overdueDays = Math.abs(
+      daysUntilDue
+    );
+
+    dueLabel = `${overdueDays} day${overdueDays === 1 ? "" : "s"
+      } overdue`;
+  } else if (
+    bill.is_active &&
+    daysUntilDue === 0
+  ) {
+    dueLabel = "Due today";
+  } else if (
+    bill.is_active &&
+    daysUntilDue === 1
+  ) {
+    dueLabel = "Due tomorrow";
+  } else if (dueSoon) {
+    dueLabel = `Due in ${daysUntilDue} days`;
+  }
+
+  // =========================================
+  // PAGE
+  // =========================================
+
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-5 pb-8 pt-7 text-[var(--text-primary)]">
+      <div className="mx-auto max-w-md pb-28">
+
+        {/* BACK */}
+
+        <Link
+          href={`/house/${id}/recurring`}
+          className="inline-flex items-center gap-1 text-sm text-[var(--text-muted)] transition hover:text-[var(--text-secondary)]"
+        >
+          ← Recurring bills
+        </Link>
+
+        {/* HEADER */}
+
+        <header className="mt-5">
+          <p className="text-[12px] font-medium text-[var(--text-muted)]">
+            {house.name}
+          </p>
+
+          <div className="mt-1 flex items-start justify-between gap-4">
+            <h1 className="min-w-0 flex-1 truncate text-[28px] font-semibold tracking-[-0.035em]">
+              {bill.title}
+            </h1>
+
+            {!bill.is_active && (
+              <span className="mt-1 shrink-0 rounded-full bg-[var(--surface-raised)] px-2.5 py-1 text-[10px] font-medium text-[var(--text-muted)]">
+                Paused
+              </span>
+            )}
+
+            {overdue && (
+              <span className="mt-1 shrink-0 rounded-full bg-[var(--danger-soft)] px-2.5 py-1 text-[10px] font-medium text-[var(--danger)]">
+                Overdue
+              </span>
+            )}
+
+            {!overdue &&
+              dueSoon &&
+              bill.is_active && (
+                <span className="mt-1 shrink-0 rounded-full bg-[var(--warning-soft)] px-2.5 py-1 text-[10px] font-medium text-[var(--warning)]">
+                  Due soon
+                </span>
+              )}
+          </div>
+        </header>
+
+        {/* AMOUNT */}
+
+        <section className="mt-6 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-5">
+          <p className="text-xs text-[var(--text-muted)]">
+            Usual amount
+          </p>
+
+          <p
+            className="mt-1 text-[32px] font-semibold tracking-[-0.04em]"
+            style={{
+              fontVariantNumeric:
+                "tabular-nums",
+            }}
+          >
+            {money(Number(bill.amount))}
+          </p>
+
+          <div className="mt-5 border-t border-[var(--border)] pt-4">
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-sm text-[var(--text-muted)]">
+                Next due
+              </span>
+
+              <span
+                className={`text-right text-sm font-medium ${overdue
+                    ? "text-[var(--danger)]"
+                    : dueSoon
+                      ? "text-[var(--warning)]"
+                      : "text-[var(--text-primary)]"
+                  }`}
+              >
+                {bill.is_active
+                  ? dueLabel
+                  : formatDate(
+                    bill.next_due_date
+                  )}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* DETAILS */}
+
+        <section className="mt-6 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+          <DetailRow
+            label="Frequency"
+            value={frequencyLabel(
+              bill.frequency
+            )}
+          />
+
+          <DetailRow
+            label="Usually paid by"
+            value={payerName}
+          />
+
+          <DetailRow
+            label="Category"
+            value={bill.category}
+          />
+
+          <DetailRow
+            label="Split method"
+            value={bill.split_method}
+          />
+
+          <DetailRow
+            label="Status"
+            value={
+              bill.is_active
+                ? "Active"
+                : "Paused"
+            }
+            valueClassName={
+              bill.is_active
+                ? "text-[var(--accent)]"
+                : "text-[var(--text-muted)]"
+            }
+            last={!bill.notes}
+          />
+
+          {bill.notes && (
+            <div className="px-4 py-4">
+              <p className="text-xs text-[var(--text-muted)]">
+                Notes
+              </p>
+
+              <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[var(--text-secondary)]">
+                {bill.notes}
+              </p>
+            </div>
+          )}
+        </section>
+
+        {/* SPLIT */}
+
+        <section className="mt-7">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+              Split
+            </h2>
+
+            <span className="text-xs text-[var(--text-muted)]">
+              {splitRows.length}{" "}
+              {splitRows.length === 1
+                ? "person"
+                : "people"}
+            </span>
+          </div>
+
+          <div className="mt-3 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+            {splitRows.map(
+              (row, index) => {
+                let valueLabel = "Equal";
+
+                if (
+                  bill.split_method ===
+                  "exact"
+                ) {
+                  valueLabel = money(
+                    Number(
+                      row.split_value
+                    )
+                  );
+                }
+
+                if (
+                  bill.split_method ===
+                  "percentage"
+                ) {
+                  valueLabel = `${Number(
+                    row.split_value
+                  ).toFixed(2)}%`;
+                }
+
+                if (
+                  bill.split_method ===
+                  "shares"
+                ) {
+                  valueLabel = `${Number(
+                    row.split_value
+                  )} share${Number(
+                    row.split_value
+                  ) === 1
+                      ? ""
+                      : "s"
+                    }`;
+                }
+
+                const memberName =
+                  memberMap.get(
+                    row.member_id
+                  ) || "Unknown";
+
+                const initials =
+                  String(memberName)
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .map(
+                      (part: string) =>
+                        part[0]
+                    )
+                    .join("")
+                    .slice(0, 2)
+                    .toUpperCase();
+                return (
+                  <div
+                    key={row.id}
+                    className={`flex items-center gap-3 px-4 py-4 ${index > 0
+                        ? "border-t border-[var(--border)]"
+                        : ""
+                      }`}
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[11px] font-semibold text-[var(--text-secondary)]">
+                      {initials}
+                    </div>
+
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                      {memberName}
+                    </span>
+
+                    <span className="shrink-0 text-sm text-[var(--text-secondary)]">
+                      {valueLabel}
+                    </span>
+                  </div>
+                );
+              }
+            )}
+          </div>
+        </section>
+
+        {/* ACTIONS */}
+
+        <section className="mt-7 space-y-2.5">
+          <Link
+            href={`/house/${id}/expenses/new?recurring=${bill.id}`}
+            className="block rounded-[14px] bg-[var(--accent)] py-3.5 text-center text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
+          >
+            Add expense from this bill
+          </Link>
+
+          {canManage && (
+            <Link
+              href={`/house/${id}/recurring/${bill.id}/edit`}
+              className="block rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] py-3.5 text-center text-sm font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
+            >
+              Manage recurring bill
+            </Link>
+          )}
+        </section>
+
+        <BottomNav houseId={id} />
+      </div>
+    </main>
+  );
+}
+
+function DetailRow({
+  label,
+  value,
+  last = false,
+  valueClassName = "",
+}: {
+  label: string;
+  value: string;
+  last?: boolean;
+  valueClassName?: string;
+}) {
+  return (
+    <div
+      className={`flex items-center justify-between gap-4 px-4 py-4 ${last
+          ? ""
+          : "border-b border-[var(--border)]"
+        }`}
+    >
+      <span className="text-sm text-[var(--text-muted)]">
+        {label}
+      </span>
+
+      <span
+        className={`text-right text-sm font-medium capitalize ${valueClassName}`}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}

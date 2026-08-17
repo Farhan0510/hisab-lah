@@ -1,0 +1,388 @@
+"use server";
+
+import { createClient } from "@/lib/supabase/server";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { writeAuditLog } from "@/lib/audit";
+import {
+  calculateBalances,
+  simplifyDebts,
+} from "@/lib/balances";
+
+export type SettlementActionState = {
+  error: string | null;
+};
+
+export async function createSettlement(
+  houseId: string,
+  previousState: SettlementActionState,
+  formData: FormData
+): Promise<SettlementActionState> {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const fromMember =
+    formData.get("fromMember") as string;
+
+  const toMember =
+    formData.get("toMember") as string;
+
+  const amount =
+    Number(formData.get("amount"));
+
+  const settlementDate =
+    formData.get(
+      "settlementDate"
+    ) as string;
+
+  const notes =
+    (formData.get("notes") as string)
+      ?.trim() || null;
+
+  if (
+    !fromMember ||
+    !toMember ||
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    !settlementDate
+  ) {
+    return {
+      error:
+        "Please complete all required fields.",
+    };
+  }
+
+  if (fromMember === toMember) {
+    return {
+      error:
+        "The person paying and the person receiving cannot be the same.",
+    };
+  }
+
+  // =========================================
+  // VERIFY CURRENT USER IS A HOUSE MEMBER
+  // =========================================
+
+  const {
+    data: currentMember,
+    error: currentMemberError,
+  } = await supabase
+    .from("house_members")
+    .select("id")
+    .eq("house_id", houseId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (
+    currentMemberError ||
+    !currentMember
+  ) {
+    return {
+      error:
+        "You are not allowed to record payments for this house.",
+    };
+  }
+
+  // =========================================
+  // LOAD HOUSE MEMBERS
+  // =========================================
+
+  const {
+    data: membersData,
+    error: membersError,
+  } = await supabase
+    .from("house_members")
+    .select(
+      `
+      id,
+      display_name,
+      user_id,
+      role,
+      created_at
+      `
+    )
+    .eq("house_id", houseId);
+
+  if (membersError) {
+    return {
+      error:
+        "Could not verify house members.",
+    };
+  }
+
+  const members =
+    membersData ?? [];
+
+  const validMemberIds =
+    new Set(
+      members.map(
+        (member) => member.id
+      )
+    );
+
+  if (
+    !validMemberIds.has(
+      fromMember
+    ) ||
+    !validMemberIds.has(
+      toMember
+    )
+  ) {
+    return {
+      error:
+        "One or both selected roommates are invalid.",
+    };
+  }
+
+  // =========================================
+  // LOAD EXPENSES
+  // =========================================
+
+  const {
+    data: expensesData,
+    error: expensesError,
+  } = await supabase
+    .from("expenses")
+    .select(
+      `
+      id,
+      title,
+      category,
+      amount,
+      paid_by,
+      expense_date,
+      notes
+      `
+    )
+    .eq("house_id", houseId);
+
+  if (expensesError) {
+    return {
+      error:
+        "Could not verify the current balance.",
+    };
+  }
+
+  const expenses =
+    expensesData ?? [];
+
+  // =========================================
+  // LOAD EXPENSE SPLITS
+  // =========================================
+
+  let splits: {
+    expense_id: string;
+    member_id: string;
+    amount_owed:
+      | number
+      | string;
+  }[] = [];
+
+  const expenseIds =
+    expenses.map(
+      (expense) => expense.id
+    );
+
+  if (expenseIds.length > 0) {
+    const {
+      data: splitData,
+      error: splitError,
+    } = await supabase
+      .from("expense_splits")
+      .select(
+        `
+        expense_id,
+        member_id,
+        amount_owed
+        `
+      )
+      .in(
+        "expense_id",
+        expenseIds
+      );
+
+    if (splitError) {
+      return {
+        error:
+          "Could not verify the current balance.",
+      };
+    }
+
+    splits =
+      splitData ?? [];
+  }
+
+  // =========================================
+  // LOAD EXISTING PAYMENTS
+  // =========================================
+
+  const {
+    data: settlementsData,
+    error: settlementsError,
+  } = await supabase
+    .from("settlements")
+    .select(
+      `
+      id,
+      from_member,
+      to_member,
+      amount,
+      settlement_date
+      `
+    )
+    .eq("house_id", houseId);
+
+  if (settlementsError) {
+    return {
+      error:
+        "Could not verify the current balance.",
+    };
+  }
+
+  const settlements =
+    settlementsData ?? [];
+
+  // =========================================
+  // CALCULATE CURRENT DEBT
+  // =========================================
+
+  const balances =
+    calculateBalances(
+      members,
+      expenses,
+      splits,
+      settlements
+    );
+
+  const debts =
+    simplifyDebts(balances);
+
+  const matchingDebt =
+    debts.find(
+      (debt) =>
+        debt.fromMemberId ===
+          fromMember &&
+        debt.toMemberId ===
+          toMember
+    );
+
+  if (
+    !matchingDebt ||
+    matchingDebt.amount <= 0
+  ) {
+    return {
+      error:
+        "These roommates do not currently have a debt in this direction.",
+    };
+  }
+
+  const amountCents =
+    Math.round(
+      amount * 100
+    );
+
+  const maximumCents =
+    Math.round(
+      matchingDebt.amount *
+        100
+    );
+
+  if (
+    amountCents >
+    maximumCents
+  ) {
+    return {
+      error:
+        `The maximum payment is RM ${(
+          maximumCents / 100
+        ).toFixed(2)}.`,
+    };
+  }
+
+  // =========================================
+  // INSERT PAYMENT
+  // =========================================
+
+  const {
+    data: settlement,
+    error,
+  } = await supabase
+    .from("settlements")
+    .insert({
+      house_id: houseId,
+      from_member:
+        fromMember,
+      to_member:
+        toMember,
+      amount:
+        amountCents / 100,
+      settlement_date:
+        settlementDate,
+      notes,
+      created_by:
+        user.id,
+    })
+    .select("id")
+    .single();
+
+  if (
+    error ||
+    !settlement
+  ) {
+    return {
+      error:
+        error?.message ||
+        "Could not record the payment.",
+    };
+  }
+
+  // =========================================
+  // AUDIT LOG
+  // =========================================
+
+  await writeAuditLog({
+    supabase,
+    houseId,
+    userId: user.id,
+    action: "create",
+    entityType:
+      "settlement",
+    entityId:
+      settlement.id,
+    description:
+      `Recorded a payment of RM ${(
+        amountCents / 100
+      ).toFixed(2)}.`,
+    metadata: {
+      fromMember,
+      toMember,
+      amount:
+        amountCents / 100,
+      settlementDate,
+      notes,
+    },
+  });
+
+  revalidatePath(
+    `/house/${houseId}`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/balances`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/activity`
+  );
+
+  redirect(
+    `/house/${houseId}`
+  );
+}

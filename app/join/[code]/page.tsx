@@ -1,0 +1,249 @@
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
+import ClaimMemberButton from "./claim-member-button";
+
+function initials(name: string) {
+  return String(name)
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part: string) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
+export default async function JoinHousePage({
+  params,
+}: {
+  params: Promise<{ code: string }>;
+}) {
+  const { code } = await params;
+
+  const normalizedCode =
+    code.trim().toUpperCase();
+
+  const supabase =
+    await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect(
+      `/login?next=${encodeURIComponent(
+        `/join/${normalizedCode}`
+      )}`
+    );
+  }
+
+  const {
+    data: houseRows,
+  } = await supabase.rpc(
+    "get_house_by_invite_code",
+    {
+      lookup_code:
+        normalizedCode,
+    }
+  );
+
+  const house =
+    houseRows?.[0] ?? null;
+
+  if (!house) {
+    return (
+      <main className="min-h-screen bg-[var(--background)] px-5 py-8 text-[var(--text-primary)]">
+        <div className="mx-auto max-w-md">
+
+          {/* BRAND */}
+
+          <div className="mt-8">
+            <div className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[var(--accent-soft)] text-lg font-bold text-[var(--accent)]">
+              H
+            </div>
+
+            <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+              HouseSplit
+            </p>
+          </div>
+
+          {/* ERROR */}
+
+          <div className="mt-8 rounded-[18px] border border-[var(--danger)]/25 bg-[var(--danger-soft)] p-5">
+            <p className="text-xs font-medium text-[var(--danger)]">
+              Invite unavailable
+            </p>
+
+            <h1 className="mt-2 text-[26px] font-semibold tracking-[-0.035em]">
+              Invite not found
+            </h1>
+
+            <p className="mt-2 text-sm leading-6 text-[var(--text-muted)]">
+              This house invite code is invalid or no longer available.
+            </p>
+          </div>
+
+          <Link
+            href="/dashboard"
+            className="mt-6 block rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] py-3.5 text-center text-sm font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
+          >
+            Back to dashboard
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  const {
+    data: availableMembers = [],
+  } = await supabase.rpc(
+    "get_unclaimed_house_members",
+    {
+      lookup_house_id:
+        house.id,
+    }
+  );
+
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-5 py-8 text-[var(--text-primary)]">
+      <div className="mx-auto max-w-md pb-12">
+
+        {/* BRAND */}
+
+        <div>
+          <div className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[var(--accent-soft)] text-lg font-bold text-[var(--accent)]">
+            H
+          </div>
+
+          <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+            HouseSplit
+          </p>
+        </div>
+
+        {/* HEADER */}
+
+        <header className="mt-8">
+          <p className="text-[12px] font-medium text-[var(--text-muted)]">
+            House invitation
+          </p>
+
+          <h1 className="mt-1 text-[30px] font-semibold tracking-[-0.04em]">
+            Join {house.name}
+          </h1>
+
+          <p className="mt-2 text-sm leading-6 text-[var(--text-muted)]">
+            Choose your existing roommate profile to link your previous expenses and balances to your account.
+          </p>
+        </header>
+
+        {/* INVITE CODE */}
+
+        <section className="mt-6 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <p className="text-xs text-[var(--text-muted)]">
+            Invite code
+          </p>
+
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <p className="font-mono text-lg font-semibold tracking-[0.12em] text-[var(--accent)]">
+              {house.invite_code}
+            </p>
+
+            <span className="rounded-full border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-3 py-1 text-[10px] font-medium text-[var(--accent)]">
+              Valid invite
+            </span>
+          </div>
+        </section>
+
+        {/* ROOMMATES */}
+
+        <section className="mt-8">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <h2 className="text-[18px] font-semibold tracking-[-0.02em]">
+                Which roommate are you?
+              </h2>
+
+              <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+                Only unclaimed profiles are shown.
+              </p>
+            </div>
+
+            <span className="shrink-0 text-xs text-[var(--text-muted)]">
+              {availableMembers.length} available
+            </span>
+          </div>
+
+          {availableMembers.length === 0 ? (
+            <div className="mt-4 rounded-[18px] border border-[var(--warning)]/25 bg-[var(--warning-soft)] p-5">
+              <p className="text-sm font-semibold text-[var(--warning)]">
+                No unclaimed roommates
+              </p>
+
+              <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
+                Ask the house owner to add your roommate profile first, then reopen this invite.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-4 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+              {availableMembers.map(
+                (
+                  member: {
+                    id: string;
+                    display_name: string;
+                  },
+                  index: number
+                ) => (
+                  <div
+                    key={member.id}
+                    className={`p-4 ${
+                      index > 0
+                        ? "border-t border-[var(--border)]"
+                        : ""
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--warning)]/35 bg-[var(--warning-soft)] text-[11px] font-semibold text-[var(--warning)]">
+                        {initials(
+                          member.display_name
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">
+                          {member.display_name}
+                        </p>
+
+                        <p className="mt-0.5 text-xs text-[var(--warning)]">
+                          Unclaimed
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4">
+                      <ClaimMemberButton
+                        memberId={member.id}
+                        memberName={
+                          member.display_name
+                        }
+                      />
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* CANCEL */}
+
+        <Link
+          href="/dashboard"
+          className="mt-7 block text-center text-sm text-[var(--text-muted)] transition hover:text-[var(--text-secondary)]"
+        >
+          Cancel and return to dashboard
+        </Link>
+      </div>
+    </main>
+  );
+}

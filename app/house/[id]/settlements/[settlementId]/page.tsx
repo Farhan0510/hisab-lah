@@ -1,0 +1,342 @@
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
+import DeleteSettlementButton from "../delete-settlement-button";
+import BottomNav from "../../bottom-nav";
+
+function money(amount: number) {
+  return `RM ${Math.abs(amount).toFixed(2)}`;
+}
+
+function initials(name: string) {
+  return String(name)
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part: string) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
+function formatDate(date: string) {
+  return new Intl.DateTimeFormat("en-MY", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(`${date}T12:00:00`));
+}
+
+function formatCreatedAt(date: string) {
+  return new Intl.DateTimeFormat("en-MY", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(date));
+}
+
+export default async function SettlementDetailsPage({
+  params,
+}: {
+  params: Promise<{
+    id: string;
+    settlementId: string;
+  }>;
+}) {
+  const { id, settlementId } = await params;
+
+  const supabase = await createClient();
+
+  // =========================================
+  // USER
+  // =========================================
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  const { data: house } = await supabase
+    .from("houses")
+    .select("id, name, created_by")
+    .eq("id", id)
+    .single();
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // VERIFY CURRENT USER IS A MEMBER
+  // =========================================
+
+  const { data: currentMember } = await supabase
+    .from("house_members")
+    .select("id")
+    .eq("house_id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (!currentMember) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // PAYMENT
+  // =========================================
+
+  const { data: settlement } = await supabase
+    .from("settlements")
+    .select(
+      `
+      id,
+      from_member,
+      to_member,
+      amount,
+      settlement_date,
+      notes,
+      created_at,
+      created_by
+      `
+    )
+    .eq("id", settlementId)
+    .eq("house_id", id)
+    .single();
+
+  if (!settlement) {
+    redirect(`/house/${id}/activity`);
+  }
+
+  // =========================================
+  // DELETE PERMISSION
+  // =========================================
+
+  const canDeleteSettlement =
+    house.created_by === user.id ||
+    settlement.created_by === user.id;
+
+  // =========================================
+  // MEMBERS
+  // =========================================
+
+  const { data: membersData } = await supabase
+    .from("house_members")
+    .select(
+      `
+      id,
+      display_name
+      `
+    )
+    .eq("house_id", id);
+
+  const members = membersData ?? [];
+
+  const memberMap = new Map(
+    members.map((member) => [
+      member.id,
+      member.display_name,
+    ])
+  );
+
+  const fromName =
+    memberMap.get(settlement.from_member) || "Unknown";
+
+  const toName =
+    memberMap.get(settlement.to_member) || "Unknown";
+
+  // =========================================
+  // PAGE
+  // =========================================
+
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-5 pb-8 pt-7 text-[var(--text-primary)]">
+      <div className="mx-auto max-w-md pb-28">
+
+        {/* BACK */}
+
+        <Link
+          href={`/house/${id}/activity`}
+          className="inline-flex items-center gap-1 text-sm text-[var(--text-muted)] transition hover:text-[var(--text-secondary)]"
+        >
+          ← Back
+        </Link>
+
+        {/* HEADER */}
+
+        <header className="mt-5">
+          <p className="text-[12px] font-medium text-[var(--text-muted)]">
+            {house.name}
+          </p>
+
+          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.035em]">
+            Payment
+          </h1>
+
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            Recorded repayment between roommates.
+          </p>
+        </header>
+
+        {/* AMOUNT */}
+
+        <section className="mt-6 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-5">
+          <p className="text-xs text-[var(--text-muted)]">
+            Amount
+          </p>
+
+          <p
+            className="mt-1 text-[32px] font-semibold tracking-[-0.04em] text-[var(--accent)]"
+            style={{
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {money(Number(settlement.amount))}
+          </p>
+
+          <div className="mt-5 border-t border-[var(--border)] pt-4">
+            <p className="text-xs text-[var(--text-muted)]">
+              Payment direction
+            </p>
+
+            <div className="mt-3 flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[11px] font-semibold text-[var(--text-secondary)]">
+                {initials(fromName)}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">
+                  {fromName}
+                </p>
+
+                <p className="text-[10px] text-[var(--text-muted)]">
+                  Paid
+                </p>
+              </div>
+
+              <span className="text-[var(--text-muted)]">
+                →
+              </span>
+
+              <div className="min-w-0 flex-1 text-right">
+                <p className="truncate text-sm font-medium">
+                  {toName}
+                </p>
+
+                <p className="text-[10px] text-[var(--text-muted)]">
+                  Received
+                </p>
+              </div>
+
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[11px] font-semibold text-[var(--text-secondary)]">
+                {initials(toName)}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* DETAILS */}
+
+        <section className="mt-5 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+          <DetailRow
+            label="Paid by"
+            value={fromName}
+          />
+
+          <DetailRow
+            label="Received by"
+            value={toName}
+          />
+
+          <DetailRow
+            label="Date"
+            value={formatDate(settlement.settlement_date)}
+            last
+          />
+        </section>
+
+        {/* NOTES */}
+
+        {settlement.notes && (
+          <section className="mt-7 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+              Notes
+            </p>
+
+            <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[var(--text-secondary)]">
+              {settlement.notes}
+            </p>
+          </section>
+        )}
+
+        {/* INFO */}
+
+        <div className="mt-5 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5">
+          <p className="text-xs leading-5 text-[var(--text-muted)]">
+            This payment reduces the outstanding balance between
+            {` ${fromName}`} and {toName}.
+          </p>
+        </div>
+
+        {/* DELETE */}
+
+        {canDeleteSettlement && (
+          <section className="mt-7">
+            <div className="rounded-[14px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-4">
+              <DeleteSettlementButton
+                houseId={id}
+                settlementId={settlement.id}
+                description={`${fromName} → ${toName} ${money(
+                  Number(settlement.amount)
+                )}`}
+              />
+            </div>
+          </section>
+        )}
+
+        {/* CREATED */}
+
+        <p className="mt-6 text-center text-[11px] text-[var(--text-muted)]">
+          Recorded {formatCreatedAt(settlement.created_at)}
+        </p>
+
+        <BottomNav houseId={id} />
+      </div>
+    </main>
+  );
+}
+
+function DetailRow({
+  label,
+  value,
+  last = false,
+}: {
+  label: string;
+  value: string;
+  last?: boolean;
+}) {
+  return (
+    <div
+      className={`flex items-center justify-between gap-4 px-4 py-4 ${
+        last
+          ? ""
+          : "border-b border-[var(--border)]"
+      }`}
+    >
+      <span className="text-sm text-[var(--text-muted)]">
+        {label}
+      </span>
+
+      <span className="text-right text-sm font-medium">
+        {value}
+      </span>
+    </div>
+  );
+}

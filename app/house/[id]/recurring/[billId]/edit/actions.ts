@@ -1,0 +1,1008 @@
+"use server";
+
+import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { writeAuditLog } from "@/lib/audit";
+
+export type RecurringBillEditState = {
+  error: string | null;
+  success: string | null;
+};
+
+type SplitMethod =
+  | "equal"
+  | "exact"
+  | "percentage"
+  | "shares";
+
+function getString(
+  formData: FormData,
+  key: string
+) {
+  return String(
+    formData.get(key) || ""
+  ).trim();
+}
+
+function toCents(value: number) {
+  return Math.round(value * 100);
+}
+
+async function verifyCanManage(
+  houseId: string,
+  billId: string
+) {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { data: house } =
+    await supabase
+      .from("houses")
+      .select("id, created_by")
+      .eq("id", houseId)
+      .single();
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  const { data: membership } =
+    await supabase
+      .from("house_members")
+      .select("id")
+      .eq("house_id", houseId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+  if (!membership) {
+    redirect("/dashboard");
+  }
+
+  const { data: bill } =
+    await supabase
+      .from("recurring_bills")
+      .select(
+        `
+        id,
+        created_by
+        `
+      )
+      .eq("id", billId)
+      .eq("house_id", houseId)
+      .single();
+
+  if (!bill) {
+    redirect(
+      `/house/${houseId}/recurring`
+    );
+  }
+
+  const canManage =
+    house.created_by === user.id ||
+    bill.created_by === user.id;
+
+  if (!canManage) {
+    redirect(
+      `/house/${houseId}/recurring/${billId}`
+    );
+  }
+
+  return {
+    supabase,
+    user,
+  };
+}
+
+export async function updateRecurringBill(
+  houseId: string,
+  billId: string,
+  previousState: RecurringBillEditState,
+  formData: FormData
+): Promise<RecurringBillEditState> {
+  const {
+    supabase,
+    user,
+  } = await verifyCanManage(
+    houseId,
+    billId
+  );
+
+  const title =
+    getString(
+      formData,
+      "title"
+    );
+
+  const category =
+    getString(
+      formData,
+      "category"
+    );
+
+  const amount =
+    Number(
+      getString(
+        formData,
+        "amount"
+      )
+    );
+
+  const paidBy =
+    getString(
+      formData,
+      "paidBy"
+    );
+
+  const frequency =
+    getString(
+      formData,
+      "frequency"
+    );
+
+  const nextDueDate =
+    getString(
+      formData,
+      "nextDueDate"
+    );
+
+  const splitMethod =
+    getString(
+      formData,
+      "splitMethod"
+    ) as SplitMethod;
+
+  const notes =
+    getString(
+      formData,
+      "notes"
+    );
+
+  const participants =
+    Array.from(
+      new Set(
+        formData
+          .getAll("participants")
+          .map(String)
+      )
+    );
+
+  if (
+    !title ||
+    !category ||
+    !paidBy ||
+    !frequency ||
+    !nextDueDate ||
+    !splitMethod
+  ) {
+    return {
+      error:
+        "Please complete all required fields.",
+      success: null,
+    };
+  }
+
+  if (
+    !Number.isFinite(amount) ||
+    amount <= 0
+  ) {
+    return {
+      error:
+        "Enter a valid bill amount.",
+      success: null,
+    };
+  }
+
+  if (title.length > 100) {
+    return {
+      error:
+        "Bill name is too long.",
+      success: null,
+    };
+  }
+
+  if (notes.length > 500) {
+    return {
+      error:
+        "Notes are too long.",
+      success: null,
+    };
+  }
+
+  const validCategories = [
+    "rent",
+    "electricity",
+    "water",
+    "wifi",
+    "food",
+    "groceries",
+    "transport",
+    "household",
+    "other",
+  ];
+
+  if (
+    !validCategories.includes(
+      category
+    )
+  ) {
+    return {
+      error:
+        "Invalid category.",
+      success: null,
+    };
+  }
+
+  const validFrequencies = [
+    "weekly",
+    "monthly",
+    "yearly",
+  ];
+
+  if (
+    !validFrequencies.includes(
+      frequency
+    )
+  ) {
+    return {
+      error:
+        "Invalid recurrence frequency.",
+      success: null,
+    };
+  }
+
+  const validSplitMethods: SplitMethod[] =
+    [
+      "equal",
+      "exact",
+      "percentage",
+      "shares",
+    ];
+
+  if (
+    !validSplitMethods.includes(
+      splitMethod
+    )
+  ) {
+    return {
+      error:
+        "Invalid split method.",
+      success: null,
+    };
+  }
+
+  if (
+    participants.length === 0
+  ) {
+    return {
+      error:
+        "Select at least one roommate.",
+      success: null,
+    };
+  }
+
+  // =========================================
+  // VERIFY MEMBERS
+  // =========================================
+
+  const { data: members } =
+    await supabase
+      .from("house_members")
+      .select("id")
+      .eq(
+        "house_id",
+        houseId
+      );
+
+  if (!members) {
+    return {
+      error:
+        "Could not load house members.",
+      success: null,
+    };
+  }
+
+  const validMemberIds =
+    new Set(
+      members.map(
+        (member) =>
+          member.id
+      )
+    );
+
+  if (
+    !validMemberIds.has(
+      paidBy
+    )
+  ) {
+    return {
+      error:
+        "Invalid payer selected.",
+      success: null,
+    };
+  }
+
+  if (
+    participants.some(
+      (memberId) =>
+        !validMemberIds.has(
+          memberId
+        )
+    )
+  ) {
+    return {
+      error:
+        "One or more selected roommates are invalid.",
+      success: null,
+    };
+  }
+
+  // =========================================
+  // BUILD SPLITS
+  // =========================================
+
+  const splitRows: {
+    recurring_bill_id: string;
+    member_id: string;
+    split_value: number | null;
+  }[] = [];
+
+  if (
+    splitMethod === "equal"
+  ) {
+    for (
+      const memberId of participants
+    ) {
+      splitRows.push({
+        recurring_bill_id:
+          billId,
+        member_id:
+          memberId,
+        split_value:
+          null,
+      });
+    }
+  }
+
+  if (
+    splitMethod === "exact"
+  ) {
+    let totalCents = 0;
+
+    for (
+      const memberId of participants
+    ) {
+      const value =
+        Number(
+          getString(
+            formData,
+            `split_${memberId}`
+          )
+        );
+
+      if (
+        !Number.isFinite(value) ||
+        value < 0
+      ) {
+        return {
+          error:
+            "Enter a valid exact amount for every selected roommate.",
+          success: null,
+        };
+      }
+
+      totalCents +=
+        toCents(value);
+
+      splitRows.push({
+        recurring_bill_id:
+          billId,
+        member_id:
+          memberId,
+        split_value:
+          value,
+      });
+    }
+
+    if (
+      totalCents !==
+      toCents(amount)
+    ) {
+      return {
+        error:
+          "Exact split amounts must equal the bill total.",
+        success: null,
+      };
+    }
+  }
+
+  if (
+    splitMethod ===
+    "percentage"
+  ) {
+    let totalBasisPoints = 0;
+
+    for (
+      const memberId of participants
+    ) {
+      const value =
+        Number(
+          getString(
+            formData,
+            `split_${memberId}`
+          )
+        );
+
+      if (
+        !Number.isFinite(value) ||
+        value < 0 ||
+        value > 100
+      ) {
+        return {
+          error:
+            "Enter a valid percentage for every selected roommate.",
+          success: null,
+        };
+      }
+
+      totalBasisPoints +=
+        Math.round(
+          value * 100
+        );
+
+      splitRows.push({
+        recurring_bill_id:
+          billId,
+        member_id:
+          memberId,
+        split_value:
+          value,
+      });
+    }
+
+    if (
+      totalBasisPoints !==
+      10000
+    ) {
+      return {
+        error:
+          "Percentages must total exactly 100%.",
+        success: null,
+      };
+    }
+  }
+
+  if (
+    splitMethod === "shares"
+  ) {
+    let totalShares = 0;
+
+    for (
+      const memberId of participants
+    ) {
+      const value =
+        Number(
+          getString(
+            formData,
+            `split_${memberId}`
+          )
+        );
+
+      if (
+        !Number.isFinite(value) ||
+        value <= 0
+      ) {
+        return {
+          error:
+            "Every selected roommate must have more than 0 shares.",
+          success: null,
+        };
+      }
+
+      totalShares +=
+        value;
+
+      splitRows.push({
+        recurring_bill_id:
+          billId,
+        member_id:
+          memberId,
+        split_value:
+          value,
+      });
+    }
+
+    if (
+      totalShares <= 0
+    ) {
+      return {
+        error:
+          "Total shares must be greater than 0.",
+        success: null,
+      };
+    }
+  }
+
+  // =========================================
+  // LOAD OLD BILL
+  // =========================================
+
+  const { data: oldBill } =
+    await supabase
+      .from("recurring_bills")
+      .select(
+        `
+        title,
+        category,
+        amount,
+        paid_by,
+        frequency,
+        next_due_date,
+        notes,
+        split_method
+        `
+      )
+      .eq(
+        "id",
+        billId
+      )
+      .eq(
+        "house_id",
+        houseId
+      )
+      .single();
+
+  const {
+  data: oldSplitsData,
+} = await supabase
+  .from(
+    "recurring_bill_splits"
+  )
+  .select(
+    `
+    member_id,
+    split_value
+    `
+  )
+  .eq(
+    "recurring_bill_id",
+    billId
+  );
+
+const oldSplits =
+  oldSplitsData ?? [];
+
+  // =========================================
+  // UPDATE BILL
+  // =========================================
+
+  const {
+    error: billError,
+  } = await supabase
+    .from("recurring_bills")
+    .update({
+      title,
+      category,
+      amount,
+      paid_by:
+        paidBy,
+      frequency,
+      next_due_date:
+        nextDueDate,
+      notes:
+        notes || null,
+      split_method:
+        splitMethod,
+    })
+    .eq(
+      "id",
+      billId
+    )
+    .eq(
+      "house_id",
+      houseId
+    );
+
+  if (billError) {
+    return {
+      error:
+        billError.message ||
+        "Could not update recurring bill.",
+      success: null,
+    };
+  }
+
+  // =========================================
+  // REPLACE SPLITS
+  // =========================================
+
+  const {
+    error: deleteSplitError,
+  } = await supabase
+    .from(
+      "recurring_bill_splits"
+    )
+    .delete()
+    .eq(
+      "recurring_bill_id",
+      billId
+    );
+
+  if (deleteSplitError) {
+    // Restore old bill if possible.
+    if (oldBill) {
+      await supabase
+        .from(
+          "recurring_bills"
+        )
+        .update({
+          title:
+            oldBill.title,
+          category:
+            oldBill.category,
+          amount:
+            oldBill.amount,
+          paid_by:
+            oldBill.paid_by,
+          frequency:
+            oldBill.frequency,
+          next_due_date:
+            oldBill.next_due_date,
+          notes:
+            oldBill.notes,
+          split_method:
+            oldBill.split_method,
+        })
+        .eq(
+          "id",
+          billId
+        );
+    }
+
+    return {
+      error:
+        "Could not update the bill split.",
+      success: null,
+    };
+  }
+
+  const {
+    error: splitInsertError,
+  } = await supabase
+    .from(
+      "recurring_bill_splits"
+    )
+    .insert(
+      splitRows
+    );
+
+  if (splitInsertError) {
+    // Try to restore the original split rows.
+    if (
+      oldSplits.length > 0
+    ) {
+      await supabase
+        .from(
+          "recurring_bill_splits"
+        )
+        .insert(
+          oldSplits.map(
+            (row) => ({
+              recurring_bill_id:
+                billId,
+              member_id:
+                row.member_id,
+              split_value:
+                row.split_value,
+            })
+          )
+        );
+    }
+
+    // Restore old bill fields too.
+    if (oldBill) {
+      await supabase
+        .from(
+          "recurring_bills"
+        )
+        .update({
+          title:
+            oldBill.title,
+          category:
+            oldBill.category,
+          amount:
+            oldBill.amount,
+          paid_by:
+            oldBill.paid_by,
+          frequency:
+            oldBill.frequency,
+          next_due_date:
+            oldBill.next_due_date,
+          notes:
+            oldBill.notes,
+          split_method:
+            oldBill.split_method,
+        })
+        .eq(
+          "id",
+          billId
+        );
+    }
+
+    return {
+      error:
+        splitInsertError.message ||
+        "Could not save the new bill split.",
+      success: null,
+    };
+  }
+
+  // =========================================
+  // AUDIT LOG
+  // =========================================
+
+  await writeAuditLog({
+    supabase,
+    houseId,
+    userId: user.id,
+    action: "update",
+    entityType: "recurring_bill",
+    entityId: billId,
+    description: `Updated recurring bill "${title}".`,
+    metadata: {
+      before: oldBill
+        ? {
+          title: oldBill.title,
+          category: oldBill.category,
+          amount: Number(oldBill.amount),
+          paidBy: oldBill.paid_by,
+          frequency: oldBill.frequency,
+          nextDueDate: oldBill.next_due_date,
+          notes: oldBill.notes,
+          splitMethod: oldBill.split_method,
+        }
+        : null,
+
+      after: {
+        title,
+        category,
+        amount,
+        paidBy,
+        frequency,
+        nextDueDate,
+        notes: notes || null,
+        splitMethod,
+        participantCount: participants.length,
+      },
+    },
+  });
+
+  // =========================================
+  // SUCCESS
+  // =========================================
+
+  revalidatePath(
+    `/house/${houseId}`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/recurring`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/recurring/${billId}`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/recurring/${billId}/edit`
+  );
+
+  return {
+    error: null,
+    success:
+      "Recurring bill updated.",
+  };
+}
+
+export async function toggleRecurringBill(
+  houseId: string,
+  billId: string,
+  isActive: boolean
+) {
+  const {
+    supabase,
+    user,
+  } = await verifyCanManage(
+    houseId,
+    billId
+  );
+
+  const { data: bill } =
+  await supabase
+    .from("recurring_bills")
+    .select("title")
+    .eq("id", billId)
+    .eq("house_id", houseId)
+    .single();
+
+  const {
+    error,
+  } = await supabase
+    .from(
+      "recurring_bills"
+    )
+    .update({
+      is_active:
+        isActive,
+    })
+    .eq(
+      "id",
+      billId
+    )
+    .eq(
+      "house_id",
+      houseId
+    );
+
+  if (error) {
+    throw new Error(
+      error.message ||
+      "Could not update recurring bill."
+    );
+  }
+
+  await writeAuditLog({
+  supabase,
+  houseId,
+  userId: user.id,
+  action: isActive ? "resume" : "pause",
+  entityType: "recurring_bill",
+  entityId: billId,
+  description: isActive
+    ? `Resumed recurring bill "${bill?.title || "Unknown"}".`
+    : `Paused recurring bill "${bill?.title || "Unknown"}".`,
+  metadata: {
+    title: bill?.title || null,
+    isActive,
+  },
+});
+
+  revalidatePath(
+    `/house/${houseId}`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/recurring`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/recurring/${billId}`
+  );
+
+  redirect(
+    `/house/${houseId}/recurring/${billId}`
+  );
+}
+
+export async function deleteRecurringBill(
+  houseId: string,
+  billId: string
+) {
+  const {
+    supabase,
+    user,
+  } = await verifyCanManage(
+    houseId,
+    billId
+  );
+
+  // =========================================
+  // LOAD BILL BEFORE DELETE
+  // =========================================
+
+  const { data: billToDelete } =
+    await supabase
+      .from("recurring_bills")
+      .select(
+        `
+      title,
+      category,
+      amount,
+      paid_by,
+      frequency,
+      next_due_date,
+      notes,
+      split_method,
+      is_active,
+      created_by
+      `
+      )
+      .eq("id", billId)
+      .eq("house_id", houseId)
+      .single();
+
+  const {
+    error,
+  } = await supabase
+    .from(
+      "recurring_bills"
+    )
+    .delete()
+    .eq(
+      "id",
+      billId
+    )
+    .eq(
+      "house_id",
+      houseId
+    );
+
+  if (error) {
+    throw new Error(
+      error.message ||
+      "Could not delete recurring bill."
+    );
+  }
+
+  // =========================================
+  // AUDIT LOG
+  // =========================================
+
+  await writeAuditLog({
+    supabase,
+    houseId,
+    userId: user.id,
+    action: "delete",
+    entityType: "recurring_bill",
+    entityId: billId,
+    description: `Deleted recurring bill "${billToDelete?.title || "Unknown"
+      }"${billToDelete
+        ? ` for RM ${Number(
+          billToDelete.amount
+        ).toFixed(2)}`
+        : ""
+      }.`,
+    metadata: billToDelete
+      ? {
+        title: billToDelete.title,
+        category: billToDelete.category,
+        amount: Number(
+          billToDelete.amount
+        ),
+        paidBy:
+          billToDelete.paid_by,
+        frequency:
+          billToDelete.frequency,
+        nextDueDate:
+          billToDelete.next_due_date,
+        splitMethod:
+          billToDelete.split_method,
+        notes:
+          billToDelete.notes,
+        wasActive:
+          billToDelete.is_active,
+        originalCreatedBy:
+          billToDelete.created_by,
+      }
+      : null,
+  });
+
+  revalidatePath(
+    `/house/${houseId}`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/recurring`
+  );
+
+  redirect(
+    `/house/${houseId}/recurring`
+  );
+}
