@@ -27,7 +27,7 @@ export async function requestPasswordReset(
     await supabase.auth.resetPasswordForEmail(
       email,
       {
-        redirectTo: `${origin}/reset-password`,
+        redirectTo: `${origin}/auth/callback?next=/reset-password`,
       }
     );
 
