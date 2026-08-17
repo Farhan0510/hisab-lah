@@ -110,6 +110,36 @@ function formatDate(date: string) {
   }).format(new Date(date));
 }
 
+function initials(
+  name: string
+) {
+  const parts =
+    name
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+
+  if (
+    parts.length === 0
+  ) {
+    return "?";
+  }
+
+  if (
+    parts.length === 1
+  ) {
+    return parts[0]
+      .slice(0, 1)
+      .toUpperCase();
+  }
+
+  return `${parts[0][0]}${
+    parts[
+      parts.length - 1
+    ][0]
+  }`.toUpperCase();
+}
+
 function isValidFilter(
   value: string
 ): value is ActivityFilter {
@@ -331,6 +361,80 @@ export default async function ActivityPage({
     }
   }
 
+    // =========================================
+  // MEMBER AVATARS
+  // =========================================
+
+  const linkedUserIds =
+    members
+      .map(
+        (member) =>
+          member.user_id
+      )
+      .filter(
+        (
+          userId
+        ): userId is string =>
+          Boolean(userId)
+      );
+
+  let avatarProfiles: {
+    id: string;
+    avatar_url: string | null;
+  }[] = [];
+
+  if (
+    linkedUserIds.length > 0
+  ) {
+    const {
+      data: avatarProfileData,
+    } = await supabase
+      .from("profiles")
+      .select(
+        `
+        id,
+        avatar_url
+        `
+      )
+      .in(
+        "id",
+        linkedUserIds
+      );
+
+    avatarProfiles =
+      avatarProfileData ?? [];
+  }
+
+  const avatarUrlByUserId =
+    new Map<
+      string,
+      string
+    >();
+
+  for (
+    const profile
+    of avatarProfiles
+  ) {
+    if (!profile.avatar_url) {
+      continue;
+    }
+
+    const { data } =
+      await supabase.storage
+        .from("avatars")
+        .createSignedUrl(
+          profile.avatar_url,
+          60 * 60
+        );
+
+    if (data?.signedUrl) {
+      avatarUrlByUserId.set(
+        profile.id,
+        data.signedUrl
+      );
+    }
+  }
+
   // =========================================
   // CURRENT ENTITY LOOKUPS
   // =========================================
@@ -535,6 +639,13 @@ export default async function ActivityPage({
                         "House member"
                       : "Former member";
 
+                      const actorAvatar =
+  log.user_id
+    ? avatarUrlByUserId.get(
+        log.user_id
+      ) || null
+    : null;
+
                   const row = (
                     <div
                       className={`flex items-start gap-3 px-4 py-4 transition ${
@@ -549,13 +660,36 @@ export default async function ActivityPage({
                     >
                       {/* ICON */}
 
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] bg-[var(--surface-raised)] text-lg">
-                        {activityIcon(
-                          log.entity_type,
-                          log.action
-                        )}
-                      </div>
+                      {/* ACTOR */}
 
+<div className="relative h-10 w-10 shrink-0">
+  <div className="h-10 w-10 overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-raised)]">
+    {actorAvatar ? (
+      <img
+        src={
+          actorAvatar
+        }
+        alt={
+          actorName
+        }
+        className="h-full w-full object-cover"
+      />
+    ) : (
+      <div className="flex h-full w-full items-center justify-center text-xs font-semibold text-[var(--text-secondary)]">
+        {initials(
+          actorName
+        )}
+      </div>
+    )}
+  </div>
+
+  <div className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-[var(--surface)] bg-[var(--surface-raised)] text-[10px]">
+    {activityIcon(
+      log.entity_type,
+      log.action
+    )}
+  </div>
+</div>
                       {/* INFO */}
 
                       <div className="min-w-0 flex-1">

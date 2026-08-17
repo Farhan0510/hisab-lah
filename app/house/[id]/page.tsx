@@ -388,6 +388,96 @@ export default async function HousePage({
         user.id
     );
 
+      // =========================================
+  // MEMBER AVATARS
+  // =========================================
+
+  const linkedUserIds =
+    members
+      .map(
+        (member) =>
+          member.user_id
+      )
+      .filter(
+        (
+          userId
+        ): userId is string =>
+          Boolean(userId)
+      );
+
+  let avatarProfiles: {
+    id: string;
+    avatar_url: string | null;
+  }[] = [];
+
+  if (
+    linkedUserIds.length > 0
+  ) {
+    const {
+      data: avatarProfileData,
+    } = await supabase
+      .from("profiles")
+      .select(
+        `
+        id,
+        avatar_url
+        `
+      )
+      .in(
+        "id",
+        linkedUserIds
+      );
+
+    avatarProfiles =
+      avatarProfileData ?? [];
+  }
+
+  const avatarPathByUserId =
+    new Map(
+      avatarProfiles.map(
+        (profile) => [
+          profile.id,
+          profile.avatar_url,
+        ]
+      )
+    );
+
+  const avatarUrlByMemberId =
+    new Map<
+      string,
+      string
+    >();
+
+  for (const member of members) {
+    if (!member.user_id) {
+      continue;
+    }
+
+    const avatarPath =
+      avatarPathByUserId.get(
+        member.user_id
+      );
+
+    if (!avatarPath) {
+      continue;
+    }
+
+    const { data } =
+      await supabase.storage
+        .from("avatars")
+        .createSignedUrl(
+          avatarPath,
+          60 * 60
+        );
+
+    if (data?.signedUrl) {
+      avatarUrlByMemberId.set(
+        member.id,
+        data.signedUrl
+      );
+    }
+  }
+
   const currentBalance =
     currentMember
       ? balances[
@@ -709,11 +799,14 @@ export default async function HousePage({
                             : ""
                         }`}
                       >
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-xs font-semibold text-[var(--text-secondary)]">
-                          {initials(
-                            fromName
-                          )}
-                        </div>
+                        <Avatar
+  name={fromName}
+  url={
+    avatarUrlByMemberId.get(
+      debt.fromMemberId
+    ) || null
+  }
+/>
 
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold">
@@ -1060,5 +1153,29 @@ export default async function HousePage({
         />
       </div>
     </main>
+  );
+}
+
+function Avatar({
+  name,
+  url,
+}: {
+  name: string;
+  url: string | null;
+}) {
+  return (
+    <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-raised)]">
+      {url ? (
+        <img
+          src={url}
+          alt={name}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center text-xs font-semibold text-[var(--text-secondary)]">
+          {initials(name)}
+        </div>
+      )}
+    </div>
   );
 }

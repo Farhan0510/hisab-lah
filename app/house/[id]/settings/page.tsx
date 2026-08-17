@@ -9,6 +9,7 @@ import ProfileForm from "./profile-form";
 import PasswordForm from "./password-form";
 import RoommateControls from "./roommate-controls";
 import HouseNameForm from "./house-name-form";
+import AvatarForm from "./avatar-form";
 
 function initials(name: string) {
   const parts = name
@@ -168,13 +169,34 @@ export default async function SettingsPage({
   const { data: profile } =
     await supabase
       .from("profiles")
-      .select("display_name")
+      .select(
+  "display_name, avatar_url"
+)
       .eq("id", user.id)
       .maybeSingle();
 
   const displayName =
     profile?.display_name ||
     currentMember.display_name;
+
+    let avatarSignedUrl:
+  | string
+  | null = null;
+
+if (profile?.avatar_url) {
+  const { data } =
+    await supabase.storage
+      .from("avatars")
+      .createSignedUrl(
+        profile.avatar_url,
+        60 * 60
+      );
+
+  if (data?.signedUrl) {
+    avatarSignedUrl =
+      data.signedUrl;
+  }
+}
 
   // =========================================
   // PAGE
@@ -218,9 +240,21 @@ export default async function SettingsPage({
 
           <div className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
             <div className="flex items-center gap-3 px-4 py-4">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-sm font-semibold text-[var(--text-secondary)]">
-                {initials(displayName)}
-              </div>
+              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-raised)]">
+  {avatarSignedUrl ? (
+    <img
+      src={avatarSignedUrl}
+      alt={displayName}
+      className="h-full w-full object-cover"
+    />
+  ) : (
+    <div className="flex h-full w-full items-center justify-center text-sm font-semibold text-[var(--text-secondary)]">
+      {initials(
+        displayName
+      )}
+    </div>
+  )}
+</div>
 
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">
@@ -238,6 +272,14 @@ export default async function SettingsPage({
                 </span>
               )}
             </div>
+
+<div className="border-t border-[var(--border)] px-4 py-4">
+  <AvatarForm
+    currentAvatarUrl={
+      avatarSignedUrl
+    }
+  />
+</div>
 
             <div className="border-t border-[var(--border)] px-4 py-4">
               <p className="mb-3 text-sm font-medium">

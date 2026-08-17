@@ -163,6 +163,96 @@ export default async function BalancesPage({
     );
 
   // =========================================
+  // MEMBER AVATARS
+  // =========================================
+
+  const linkedUserIds =
+    members
+      .map(
+        (member) =>
+          member.user_id
+      )
+      .filter(
+        (
+          userId
+        ): userId is string =>
+          Boolean(userId)
+      );
+
+  let profileAvatars: {
+    id: string;
+    avatar_url: string | null;
+  }[] = [];
+
+  if (
+    linkedUserIds.length > 0
+  ) {
+    const {
+      data: profileAvatarData,
+    } = await supabase
+      .from("profiles")
+      .select(
+        `
+        id,
+        avatar_url
+        `
+      )
+      .in(
+        "id",
+        linkedUserIds
+      );
+
+    profileAvatars =
+      profileAvatarData ?? [];
+  }
+
+  const avatarPathByUserId =
+    new Map(
+      profileAvatars.map(
+        (profile) => [
+          profile.id,
+          profile.avatar_url,
+        ]
+      )
+    );
+
+  const avatarUrlByMemberId =
+    new Map<
+      string,
+      string
+    >();
+
+  for (const member of members) {
+    if (!member.user_id) {
+      continue;
+    }
+
+    const avatarPath =
+      avatarPathByUserId.get(
+        member.user_id
+      );
+
+    if (!avatarPath) {
+      continue;
+    }
+
+    const { data } =
+      await supabase.storage
+        .from("avatars")
+        .createSignedUrl(
+          avatarPath,
+          60 * 60
+        );
+
+    if (data?.signedUrl) {
+      avatarUrlByMemberId.set(
+        member.id,
+        data.signedUrl
+      );
+    }
+  }
+
+  // =========================================
   // EXPENSES
   // =========================================
 
@@ -450,11 +540,15 @@ export default async function BalancesPage({
                       className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]"
                     >
                       <div className="flex items-center gap-3 px-4 py-4">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-sm font-semibold text-[var(--text-secondary)]">
-                          {initials(
-                            name
-                          )}
-                        </div>
+                        <Avatar
+  name={name}
+  url={
+    avatarUrlByMemberId.get(
+      debt.toMemberId
+    ) || null
+  }
+  size="large"
+/>
 
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold">
@@ -555,11 +649,15 @@ export default async function BalancesPage({
                           : ""
                       }`}
                     >
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-sm font-semibold text-[var(--text-secondary)]">
-                        {initials(
-                          name
-                        )}
-                      </div>
+                      <Avatar
+  name={name}
+  url={
+    avatarUrlByMemberId.get(
+      debt.fromMemberId
+    ) || null
+  }
+  size="large"
+/>
 
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold">
@@ -625,11 +723,16 @@ export default async function BalancesPage({
                         : ""
                     }`}
                   >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-xs font-semibold text-[var(--text-secondary)]">
-                      {initials(
-                        member.display_name
-                      )}
-                    </div>
+                    <Avatar
+  name={
+    member.display_name
+  }
+  url={
+    avatarUrlByMemberId.get(
+      member.id
+    ) || null
+  }
+/>
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
@@ -687,5 +790,39 @@ export default async function BalancesPage({
         />
       </div>
     </main>
+  );
+}
+
+
+function Avatar({
+  name,
+  url,
+  size = "normal",
+}: {
+  name: string;
+  url: string | null;
+  size?: "normal" | "large";
+}) {
+  const sizeClass =
+    size === "large"
+      ? "h-11 w-11 text-sm"
+      : "h-10 w-10 text-xs";
+
+  return (
+    <div
+      className={`${sizeClass} shrink-0 overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-raised)]`}
+    >
+      {url ? (
+        <img
+          src={url}
+          alt={name}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center font-semibold text-[var(--text-secondary)]">
+          {initials(name)}
+        </div>
+      )}
+    </div>
   );
 }

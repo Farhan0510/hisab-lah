@@ -39,6 +39,27 @@ function money(amount: number) {
   return `RM ${Number(amount).toFixed(2)}`;
 }
 
+function initials(name: string) {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (parts.length === 0) {
+    return "?";
+  }
+
+  if (parts.length === 1) {
+    return parts[0]
+      .slice(0, 1)
+      .toUpperCase();
+  }
+
+  return `${parts[0][0]}${
+    parts[parts.length - 1][0]
+  }`.toUpperCase();
+}
+
 function formatDate(date: string) {
   return new Intl.DateTimeFormat(
     "en-MY",
@@ -147,8 +168,8 @@ export default async function ExpensesPage({
   } = await supabase
     .from("house_members")
     .select(
-      "id, display_name"
-    )
+  "id, display_name, user_id"
+)
     .eq("house_id", id)
     .order("display_name");
 
@@ -164,6 +185,97 @@ export default async function ExpensesPage({
         ]
       )
     );
+
+
+      // =========================================
+  // MEMBER AVATARS
+  // =========================================
+
+  const linkedUserIds =
+    members
+      .map(
+        (member) =>
+          member.user_id
+      )
+      .filter(
+        (
+          userId
+        ): userId is string =>
+          Boolean(userId)
+      );
+
+  let avatarProfiles: {
+    id: string;
+    avatar_url: string | null;
+  }[] = [];
+
+  if (
+    linkedUserIds.length > 0
+  ) {
+    const {
+      data: avatarProfileData,
+    } = await supabase
+      .from("profiles")
+      .select(
+        `
+        id,
+        avatar_url
+        `
+      )
+      .in(
+        "id",
+        linkedUserIds
+      );
+
+    avatarProfiles =
+      avatarProfileData ?? [];
+  }
+
+  const avatarPathByUserId =
+    new Map(
+      avatarProfiles.map(
+        (profile) => [
+          profile.id,
+          profile.avatar_url,
+        ]
+      )
+    );
+
+  const avatarUrlByMemberId =
+    new Map<
+      string,
+      string
+    >();
+
+  for (const member of members) {
+    if (!member.user_id) {
+      continue;
+    }
+
+    const avatarPath =
+      avatarPathByUserId.get(
+        member.user_id
+      );
+
+    if (!avatarPath) {
+      continue;
+    }
+
+    const { data } =
+      await supabase.storage
+        .from("avatars")
+        .createSignedUrl(
+          avatarPath,
+          60 * 60
+        );
+
+    if (data?.signedUrl) {
+      avatarUrlByMemberId.set(
+        member.id,
+        data.signedUrl
+      );
+    }
+  }
 
   // =========================================
   // FILTER VALUES
@@ -593,8 +705,19 @@ export default async function ExpensesPage({
                 (
                   expense,
                   index
-                ) => (
-                  <Link
+                ) => {
+  const payerName =
+    memberMap.get(
+      expense.paid_by
+    ) || "Unknown";
+
+  const payerAvatar =
+    avatarUrlByMemberId.get(
+      expense.paid_by
+    ) || null;
+
+  return (
+    <Link
                     key={
                       expense.id
                     }
@@ -640,13 +763,17 @@ export default async function ExpensesPage({
                         )}
                       </p>
 
-                      <p className="mt-1 truncate text-xs text-[var(--text-secondary)]">
-                        Paid by{" "}
-                        {memberMap.get(
-                          expense.paid_by
-                        ) ||
-                          "Unknown"}
-                      </p>
+                      <div className="mt-1 flex items-center gap-1.5">
+  <Avatar
+    name={payerName}
+    url={payerAvatar}
+    size="small"
+  />
+
+  <p className="truncate text-xs text-[var(--text-secondary)]">
+    Paid by {payerName}
+  </p>
+</div>
                     </div>
 
                     {/* AMOUNT */}
@@ -670,8 +797,9 @@ export default async function ExpensesPage({
                     <span className="shrink-0 text-[var(--text-muted)]">
                       ›
                     </span>
-                  </Link>
-                )
+                    </Link>
+  );
+}
               )}
             </div>
           )}
@@ -682,5 +810,39 @@ export default async function ExpensesPage({
         />
       </div>
     </main>
+  );
+}
+
+
+function Avatar({
+  name,
+  url,
+  size = "normal",
+}: {
+  name: string;
+  url: string | null;
+  size?: "small" | "normal";
+}) {
+  const sizeClass =
+    size === "small"
+      ? "h-5 w-5 text-[8px]"
+      : "h-10 w-10 text-xs";
+
+  return (
+    <div
+      className={`${sizeClass} shrink-0 overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface-raised)]`}
+    >
+      {url ? (
+        <img
+          src={url}
+          alt={name}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center font-semibold text-[var(--text-secondary)]">
+          {initials(name)}
+        </div>
+      )}
+    </div>
   );
 }
