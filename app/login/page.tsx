@@ -6,6 +6,7 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{
     error?: string;
+    message?: string;
     next?: string;
   }>;
 }) {
@@ -13,8 +14,8 @@ export default async function LoginPage({
 
   const safeNext =
     params.next &&
-    params.next.startsWith("/") &&
-    !params.next.startsWith("//")
+      params.next.startsWith("/") &&
+      !params.next.startsWith("//")
       ? params.next
       : "/dashboard";
 
@@ -64,6 +65,14 @@ export default async function LoginPage({
           </div>
         )}
 
+        {params.message && (
+          <div className="mt-6 rounded-[14px] border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-4 py-3">
+            <p className="text-sm text-[var(--accent)]">
+              {params.message}
+            </p>
+          </div>
+        )}
+
         {/* FORM */}
 
         <form
@@ -104,6 +113,16 @@ export default async function LoginPage({
               placeholder="Enter your password"
               className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
             />
+          </div>
+
+
+          <div className="flex justify-end">
+            <Link
+              href="/forgot-password"
+              className="text-xs font-medium text-[var(--accent)]"
+            >
+              Forgot password?
+            </Link>
           </div>
 
           <button
