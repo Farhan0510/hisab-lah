@@ -800,7 +800,7 @@ export async function GET(
   zip.file(
     "README.txt",
     [
-      `HouseSplit export`,
+      `Hisab Lah export`,
       ``,
       `House: ${house.name}`,
       `Exported: ${new Date().toISOString()}`,
@@ -835,7 +835,7 @@ export async function GET(
   const fileName =
     `${safeFileName(
       house.name
-    ) || "house"}-housesplit-export.zip`;
+    ) || "house"}-hisab-lah-export.zip`;
 
   return new Response(
     zipBuffer,

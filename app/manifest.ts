@@ -2,14 +2,14 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "HouseSplit",
-    short_name: "HouseSplit",
+    name: "Hisab Lah",
+    short_name: "Hisab Lah",
     description:
       "Split household expenses, payments and recurring bills with roommates.",
     start_url: "/",
     display: "standalone",
-    background_color: "#0b0d10",
-    theme_color: "#0b0d10",
+    background_color: "#0b0c0e",
+    theme_color: "#0b0c0e",
     orientation: "portrait",
     icons: [
       {

@@ -458,7 +458,7 @@ export default async function HousePage({
         <header className="flex items-center justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[12px] font-medium tracking-[0.04em] text-[var(--text-muted)]">
-              HouseSplit
+              Hisab Lah
             </p>
 
             <h1 className="mt-1 truncate text-[28px] font-semibold tracking-[-0.035em]">

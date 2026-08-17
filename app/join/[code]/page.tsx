@@ -64,7 +64,7 @@ export default async function JoinHousePage({
             </div>
 
             <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
-              HouseSplit
+              Hisab Lah
             </p>
           </div>
 
@@ -117,7 +117,7 @@ export default async function JoinHousePage({
           </div>
 
           <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
-            HouseSplit
+            Hisab Lah
           </p>
         </div>
 

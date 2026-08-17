@@ -304,7 +304,7 @@ export default async function NewSettlementPage({
         <div className="mt-5 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
           <p className="text-xs leading-5 text-[var(--text-muted)]">
             Payments reduce the current debt between two roommates.
-            HouseSplit will prevent recording more than the amount currently owed.
+            Hisab Lah will prevent recording more than the amount currently owed.
           </p>
         </div>
 

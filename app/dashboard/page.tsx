@@ -50,7 +50,7 @@ export default async function DashboardPage({
   const displayName =
     profile?.display_name ||
     user.email ||
-    "HouseSplit user";
+    "Hisab Lah user";
 
   // =========================================
   // CHECK IF USER ALREADY BELONGS TO A HOUSE
@@ -85,7 +85,7 @@ export default async function DashboardPage({
           </div>
 
           <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
-            HouseSplit
+            Hisab Lah
           </p>
         </div>
 

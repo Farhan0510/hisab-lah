@@ -177,7 +177,7 @@ export default async function PayMemberPage({
           </h1>
 
           <p className="mt-1 text-sm leading-6 text-[var(--text-muted)]">
-            Scan their payment QR, complete the transfer, then record it in HouseSplit.
+            Scan their payment QR, complete the transfer, then record it in Hisab Lah.
           </p>
         </header>
 
@@ -244,7 +244,7 @@ export default async function PayMemberPage({
 
         <section className="mt-5 rounded-[14px] border border-[var(--warning)]/25 bg-[var(--warning-soft)] px-4 py-3.5">
           <p className="text-xs leading-5 text-[var(--warning)]">
-            HouseSplit cannot confirm the bank transfer automatically.
+            Hisab Lah cannot confirm the bank transfer automatically.
             Only record the payment after the transfer succeeds.
           </p>
         </section>

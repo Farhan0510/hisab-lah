@@ -13,9 +13,14 @@ export default function DeleteSettlementButton({
   settlementId: string;
   description: string;
 }) {
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [showConfirm, setShowConfirm] =
+    useState(false);
+
+  const [error, setError] =
+    useState<string | null>(null);
+
+  const [deleting, setDeleting] =
+    useState(false);
 
   const router = useRouter();
 
@@ -28,17 +33,22 @@ export default function DeleteSettlementButton({
     setError(null);
 
     try {
-      const result = await deleteSettlement(
-        houseId,
-        settlementId
-      );
+      const result =
+        await deleteSettlement(
+          houseId,
+          settlementId
+        );
 
       if (result?.error) {
-        setError(result.error);
+        setError(
+          result.error
+        );
         return;
       }
 
-      setShowConfirm(false);
+      setShowConfirm(
+        false
+      );
 
       router.refresh();
     } catch (err) {
@@ -51,7 +61,9 @@ export default function DeleteSettlementButton({
         "Something went wrong while deleting the payment."
       );
     } finally {
-      setDeleting(false);
+      setDeleting(
+        false
+      );
     }
   }
 
@@ -61,9 +73,11 @@ export default function DeleteSettlementButton({
         type="button"
         onClick={() => {
           setError(null);
-          setShowConfirm(true);
+          setShowConfirm(
+            true
+          );
         }}
-        className="text-xs font-medium text-red-400"
+        className="text-xs font-medium text-[var(--danger)] transition hover:opacity-80"
       >
         Delete
       </button>
@@ -71,33 +85,35 @@ export default function DeleteSettlementButton({
   }
 
   return (
-    <div className="mt-4 rounded-xl border border-red-900 bg-red-950/30 p-4">
-      <p className="font-medium text-red-300">
+    <div className="w-full rounded-[14px] border border-[var(--danger)]/25 bg-[var(--danger-soft)] p-4">
+      <p className="text-sm font-semibold text-[var(--danger)]">
         Delete payment?
       </p>
 
-      <p className="mt-1 text-sm text-slate-400">
+      <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
         Delete {description}?
       </p>
 
-      <p className="mt-2 text-xs text-slate-500">
+      <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
         This will recalculate everyone&apos;s balances.
       </p>
 
       {error && (
-        <div className="mt-3 rounded-lg border border-red-900 bg-red-950/40 p-3">
-          <p className="text-sm text-red-300">
+        <div className="mt-3 rounded-[12px] border border-[var(--danger)]/20 bg-[var(--background)] px-3 py-2.5">
+          <p className="text-xs text-[var(--danger)]">
             {error}
           </p>
         </div>
       )}
 
-      <div className="mt-4 flex gap-2">
+      <div className="mt-4 grid grid-cols-2 gap-2">
         <button
           type="button"
           disabled={deleting}
-          onClick={handleDelete}
-          className="flex-1 rounded-xl bg-red-500 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-700"
+          onClick={
+            handleDelete
+          }
+          className="rounded-[12px] bg-[var(--danger)] py-3 text-xs font-semibold text-[#0b0c0e] transition active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[var(--surface-raised)] disabled:text-[var(--text-muted)]"
         >
           {deleting
             ? "Deleting..."
@@ -109,9 +125,12 @@ export default function DeleteSettlementButton({
           disabled={deleting}
           onClick={() => {
             setError(null);
-            setShowConfirm(false);
+
+            setShowConfirm(
+              false
+            );
           }}
-          className="rounded-xl border border-slate-700 px-4 py-3 text-slate-300 disabled:opacity-50"
+          className="rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] py-3 text-xs font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
         >
           Cancel
         </button>

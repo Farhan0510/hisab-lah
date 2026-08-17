@@ -1,4 +1,4 @@
-const CACHE_NAME = "housesplit-v2";
+const CACHE_NAME = "hisab-lah-v1";
 
 const APP_SHELL = [
   "/",

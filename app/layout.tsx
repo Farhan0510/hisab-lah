@@ -15,20 +15,20 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "HouseSplit",
-    template: "%s · HouseSplit",
+    default: "Hisab Lah",
+    template: "%s · Hisab Lah",
   },
 
   description:
     "Split household expenses, balances, receipts and payments with your roommates.",
 
-  applicationName: "HouseSplit",
+  applicationName: "Hisab Lah",
 
   manifest: "/manifest.webmanifest",
 
   appleWebApp: {
     capable: true,
-    title: "HouseSplit",
+    title: "Hisab Lah",
     statusBarStyle: "black-translucent",
   },
 
@@ -57,7 +57,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0b0d10",
+  themeColor: "#0b0c0e",
   colorScheme: "dark",
   width: "device-width",
   initialScale: 1,
