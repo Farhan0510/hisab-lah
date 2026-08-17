@@ -111,6 +111,29 @@ export default async function EditExpensePage({
   const members =
     membersData ?? [];
 
+
+  // =========================================
+  // CUSTOM CATEGORIES
+  // =========================================
+
+  const {
+    data: customCategoriesData,
+  } = await supabase
+    .from("house_categories")
+    .select(
+      `
+      id,
+      name,
+      emoji
+      `
+    )
+    .eq("house_id", id)
+    .order("name");
+
+  const customCategories =
+    customCategoriesData ?? [];
+
+
   // =========================================
   // CURRENT SPLITS
   // =========================================
@@ -191,14 +214,17 @@ export default async function EditExpensePage({
         {/* FORM */}
 
         <EditExpenseForm
-          houseId={id}
-          expense={expense}
-          members={members}
-          splits={splits}
-          receiptSignedUrl={
-            receiptSignedUrl
-          }
-        />
+  houseId={id}
+  expense={expense}
+  members={members}
+  splits={splits}
+  customCategories={
+    customCategories
+  }
+  receiptSignedUrl={
+    receiptSignedUrl
+  }
+/>
 
         <BottomNav
           houseId={id}

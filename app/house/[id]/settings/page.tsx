@@ -456,6 +456,28 @@ export default async function SettingsPage({
               </p>
             )}
           </div>
+                    <Link
+            href={`/house/${id}/settings/categories`}
+            className="mt-3 flex items-center gap-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] px-4 py-4 transition hover:bg-[var(--surface-hover)]"
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-raised)] text-lg">
+              🏷️
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">
+                Expense categories
+              </p>
+
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                Add custom categories for this house
+              </p>
+            </div>
+
+            <span className="text-[var(--text-muted)]">
+              ›
+            </span>
+          </Link>
         </section>
 
         {/* DATA */}

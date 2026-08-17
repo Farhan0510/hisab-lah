@@ -14,6 +14,12 @@ type Member = {
   display_name: string;
 };
 
+type CustomCategory = {
+  id: string;
+  name: string;
+  emoji: string;
+};
+
 type Split = {
   member_id: string;
   amount_owed: number | string;
@@ -39,12 +45,14 @@ export default function EditExpenseForm({
   expense,
   members,
   splits,
+  customCategories,
   receiptSignedUrl,
 }: {
   houseId: string;
   expense: Expense;
   members: Member[];
   splits: Split[];
+  customCategories: CustomCategory[];
   receiptSignedUrl: string | null;
 }) {
   const initialSelected =
@@ -570,6 +578,23 @@ export default function EditExpenseForm({
               <option value="other">
                 📦 Other
               </option>
+              {customCategories.length > 0 && (
+  <optgroup label="Custom categories">
+    {customCategories.map(
+      (customCategory) => (
+        <option
+          key={customCategory.id}
+          value={customCategory.name
+            .trim()
+            .toLowerCase()}
+        >
+          {customCategory.emoji}{" "}
+          {customCategory.name}
+        </option>
+      )
+    )}
+  </optgroup>
+)}
             </select>
           </div>
 
@@ -922,7 +947,6 @@ export default function EditExpenseForm({
               name="receipt"
               type="file"
               accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-              capture="environment"
               onChange={
                 handleReceiptChange
               }

@@ -46,6 +46,15 @@ export async function createSettlement(
     (formData.get("notes") as string)
       ?.trim() || null;
 
+    const proofFile =
+    formData.get(
+      "paymentProof"
+    ) as File | null;
+
+  const hasProof =
+    proofFile &&
+    proofFile.size > 0;    
+
   if (
     !fromMember ||
     !toMember ||
@@ -343,6 +352,128 @@ export async function createSettlement(
     };
   }
 
+
+  // =========================================
+  // OPTIONAL PAYMENT PROOF
+  // =========================================
+
+  let proofPath:
+    | string
+    | null = null;
+
+  if (hasProof) {
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/heic",
+      "image/heif",
+    ];
+
+    if (
+      !allowedTypes.includes(
+        proofFile.type
+      )
+    ) {
+      await supabase
+        .from("settlements")
+        .delete()
+        .eq("id", settlement.id);
+
+      return {
+        error:
+          "Payment proof must be an image.",
+      };
+    }
+
+    if (
+      proofFile.size >
+      10 * 1024 * 1024
+    ) {
+      await supabase
+        .from("settlements")
+        .delete()
+        .eq("id", settlement.id);
+
+      return {
+        error:
+          "Payment proof must be under 10 MB.",
+      };
+    }
+
+    const extension =
+      proofFile.name
+        .split(".")
+        .pop()
+        ?.toLowerCase() ||
+      "jpg";
+
+    proofPath =
+      `${houseId}/${settlement.id}-${Date.now()}.${extension}`;
+
+    const {
+      error: uploadError,
+    } = await supabase.storage
+      .from("payment-proofs")
+      .upload(
+        proofPath,
+        proofFile,
+        {
+          contentType:
+            proofFile.type,
+          upsert: false,
+        }
+      );
+
+    if (uploadError) {
+      await supabase
+        .from("settlements")
+        .delete()
+        .eq("id", settlement.id);
+
+      return {
+        error:
+          "Could not upload payment proof.",
+      };
+    }
+
+    const {
+      error:
+        proofUpdateError,
+    } = await supabase
+      .from("settlements")
+      .update({
+        proof_url:
+          proofPath,
+      })
+      .eq(
+        "id",
+        settlement.id
+      );
+
+    if (
+      proofUpdateError
+    ) {
+      await supabase.storage
+        .from(
+          "payment-proofs"
+        )
+        .remove([
+          proofPath,
+        ]);
+
+      await supabase
+        .from("settlements")
+        .delete()
+        .eq("id", settlement.id);
+
+      return {
+        error:
+          "Could not save payment proof.",
+      };
+    }
+  }
+
   // =========================================
   // AUDIT LOG
   // =========================================
@@ -367,6 +498,7 @@ export async function createSettlement(
         amountCents / 100,
       settlementDate,
       notes,
+      proofUrl: proofPath,
     },
   });
 

@@ -82,6 +82,28 @@ export default async function NewExpensePage({
   const members =
     membersData ?? [];
 
+
+  // =========================================
+  // CUSTOM CATEGORIES
+  // =========================================
+
+  const {
+    data: customCategoriesData,
+  } = await supabase
+    .from("house_categories")
+    .select(
+      `
+      id,
+      name,
+      emoji
+      `
+    )
+    .eq("house_id", id)
+    .order("name");
+
+  const customCategories =
+    customCategoriesData ?? [];
+
   // =========================================
   // OPTIONAL RECURRING BILL PREFILL
   // =========================================
@@ -259,9 +281,12 @@ export default async function NewExpensePage({
 
         {/* FORM */}
 
-        <ExpenseForm
+                <ExpenseForm
           houseId={id}
           members={members}
+          customCategories={
+            customCategories
+          }
           prefill={
             recurringPrefill
           }

@@ -8,7 +8,8 @@ export async function deleteSettlement(
   houseId: string,
   settlementId: string
 ) {
-  const supabase = await createClient();
+  const supabase =
+    await createClient();
 
   // =========================================
   // USER
@@ -20,7 +21,8 @@ export async function deleteSettlement(
 
   if (!user) {
     return {
-      error: "You must be logged in.",
+      error:
+        "You must be logged in.",
     };
   }
 
@@ -28,23 +30,27 @@ export async function deleteSettlement(
   // HOUSE
   // =========================================
 
-  const { data: house } = await supabase
+  const {
+    data: house,
+    error: houseError,
+  } = await supabase
     .from("houses")
-    .select(`
-  id,
-  from_member,
-  to_member,
-  amount,
-  settlement_date,
-  notes,
-  created_by
-`)
+    .select(
+      `
+      id,
+      created_by
+      `
+    )
     .eq("id", houseId)
     .single();
 
-  if (!house) {
+  if (
+    houseError ||
+    !house
+  ) {
     return {
-      error: "House not found.",
+      error:
+        "House not found.",
     };
   }
 
@@ -52,43 +58,51 @@ export async function deleteSettlement(
   // PAYMENT
   // =========================================
 
-  const { data: settlement } = await supabase
-  .from("settlements")
-  .select(
-    `
-    id,
-    from_member,
-    to_member,
-    amount,
-    settlement_date,
-    notes,
-    created_by
-    `
-  )
+  const {
+    data: settlement,
+    error: settlementError,
+  } = await supabase
+    .from("settlements")
+    .select(
+      `
+      id,
+      from_member,
+      to_member,
+      amount,
+      settlement_date,
+      notes,
+      proof_url,
+      created_by
+      `
+    )
     .eq("id", settlementId)
     .eq("house_id", houseId)
     .single();
 
-  if (!settlement) {
+  if (
+    settlementError ||
+    !settlement
+  ) {
     return {
-      error: "Payment not found.",
+      error:
+        "Payment not found.",
     };
   }
 
   // =========================================
   // PERMISSION
-  //
-  // House owner can delete any payment.
-  // Payment creator can delete their own.
   // =========================================
 
   const canDelete =
-    house.created_by === user.id ||
-    settlement.created_by === user.id;
+    house.created_by ===
+      user.id ||
+    settlement.created_by ===
+      user.id;
 
   if (!canDelete) {
     return {
-      error: "You are not allowed to delete this payment.",
+      error:
+        "You are not allowed to delete this payment.",
     };
   }
 
@@ -96,51 +110,116 @@ export async function deleteSettlement(
   // DELETE PAYMENT
   // =========================================
 
-  const { error } = await supabase
+  const {
+    error: deleteError,
+  } = await supabase
     .from("settlements")
     .delete()
     .eq("id", settlementId)
     .eq("house_id", houseId);
 
-  if (error) {
+  if (deleteError) {
+    console.error(
+      "Delete settlement error:",
+      deleteError
+    );
+
     return {
-      error: "Could not delete the payment.",
+      error:
+        "Could not delete the payment.",
     };
   }
 
+  // =========================================
+  // DELETE PAYMENT PROOF
+  // =========================================
+  //
+  // The database payment is deleted first.
+  // The proof is then cleaned from private
+  // storage if one existed.
+  // =========================================
+
+  if (settlement.proof_url) {
+    const {
+      error: proofDeleteError,
+    } = await supabase.storage
+      .from("payment-proofs")
+      .remove([
+        settlement.proof_url,
+      ]);
+
+    if (proofDeleteError) {
+      console.error(
+        "Payment deleted, but proof cleanup failed:",
+        proofDeleteError
+      );
+    }
+  }
 
   // =========================================
-// AUDIT LOG
-// =========================================
+  // AUDIT LOG
+  // =========================================
 
-await writeAuditLog({
-  supabase,
-  houseId,
-  userId: user.id,
-  action: "delete",
-  entityType: "settlement",
-  entityId: settlementId,
-  description: `Deleted a payment of RM ${Number(
-    settlement.amount
-  ).toFixed(2)}.`,
-  metadata: {
-    fromMember: settlement.from_member,
-    toMember: settlement.to_member,
-    amount: Number(settlement.amount),
-    settlementDate: settlement.settlement_date,
-    notes: settlement.notes,
-    originalCreatedBy: settlement.created_by,
-  },
-});
+  await writeAuditLog({
+    supabase,
+    houseId,
+    userId: user.id,
+    action: "delete",
+    entityType:
+      "settlement",
+    entityId:
+      settlementId,
+    description:
+      `Deleted a payment of RM ${Number(
+        settlement.amount
+      ).toFixed(2)}.`,
+    metadata: {
+      fromMember:
+        settlement.from_member,
+
+      toMember:
+        settlement.to_member,
+
+      amount:
+        Number(
+          settlement.amount
+        ),
+
+      settlementDate:
+        settlement.settlement_date,
+
+      notes:
+        settlement.notes,
+
+      hadPaymentProof:
+        Boolean(
+          settlement.proof_url
+        ),
+
+      originalCreatedBy:
+        settlement.created_by,
+    },
+  });
 
   // =========================================
   // REFRESH
   // =========================================
 
-revalidatePath(`/house/${houseId}`);
-revalidatePath(`/house/${houseId}/activity`);
-revalidatePath(`/house/${houseId}/balances`);
-revalidatePath(`/house/${houseId}/settlements`);
+  revalidatePath(
+    `/house/${houseId}`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/activity`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/balances`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/settlements`
+  );
 
   return {
     error: null,

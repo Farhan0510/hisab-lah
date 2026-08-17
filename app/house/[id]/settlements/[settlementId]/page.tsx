@@ -96,17 +96,18 @@ export default async function SettlementDetailsPage({
   const { data: settlement } = await supabase
     .from("settlements")
     .select(
-      `
-      id,
-      from_member,
-      to_member,
-      amount,
-      settlement_date,
-      notes,
-      created_at,
-      created_by
-      `
-    )
+  `
+  id,
+  from_member,
+  to_member,
+  amount,
+  settlement_date,
+  notes,
+  proof_url,
+  created_at,
+  created_by
+  `
+)
     .eq("id", settlementId)
     .eq("house_id", id)
     .single();
@@ -151,6 +152,30 @@ export default async function SettlementDetailsPage({
 
   const toName =
     memberMap.get(settlement.to_member) || "Unknown";
+
+
+      // =========================================
+  // PRIVATE PAYMENT PROOF
+  // =========================================
+
+  let proofSignedUrl:
+    | string
+    | null = null;
+
+  if (settlement.proof_url) {
+    const { data } =
+      await supabase.storage
+        .from("payment-proofs")
+        .createSignedUrl(
+          settlement.proof_url,
+          60 * 10
+        );
+
+    if (data?.signedUrl) {
+      proofSignedUrl =
+        data.signedUrl;
+    }
+  }
 
   // =========================================
   // PAGE
@@ -275,6 +300,41 @@ export default async function SettlementDetailsPage({
             </p>
           </section>
         )}
+
+
+                {/* PAYMENT PROOF */}
+
+        {settlement.proof_url &&
+          proofSignedUrl && (
+            <section className="mt-7 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+                Payment proof
+              </p>
+
+              <a
+                href={proofSignedUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 block overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--background)] p-3 transition hover:border-[var(--border-strong)]"
+              >
+                <div className="overflow-hidden rounded-[12px] bg-white">
+                  <img
+                    src={proofSignedUrl}
+                    alt="Payment proof"
+                    className="max-h-80 w-full object-contain"
+                  />
+                </div>
+
+                <p className="mt-3 text-center text-xs font-medium text-[var(--accent)]">
+                  Open payment proof
+                </p>
+              </a>
+
+              <p className="mt-2 text-center text-[10px] leading-4 text-[var(--text-muted)]">
+                Private proof attached to this payment.
+              </p>
+            </section>
+          )}
 
         {/* INFO */}
 

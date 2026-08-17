@@ -49,6 +49,19 @@ export default function SettlementForm({
     initialState
   );
 
+
+  const [
+  proofInfo,
+  setProofInfo,
+] = useState<
+  string | null
+>(null);
+
+const [
+  compressingProof,
+  setCompressingProof,
+] = useState(false);
+
   // =========================================
   // SELECTED MEMBERS
   // =========================================
@@ -312,6 +325,250 @@ export default function SettlementForm({
         toMember
     )?.display_name ||
     "Roommate";
+
+
+
+    async function compressPaymentProof(
+  file: File
+): Promise<File> {
+  const supportedTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+  ];
+
+  if (
+    !supportedTypes.includes(
+      file.type
+    )
+  ) {
+    return file;
+  }
+
+  const imageUrl =
+    URL.createObjectURL(file);
+
+  try {
+    const image =
+      new Image();
+
+    await new Promise<void>(
+      (
+        resolve,
+        reject
+      ) => {
+        image.onload = () =>
+          resolve();
+
+        image.onerror =
+          () =>
+            reject(
+              new Error(
+                "Could not read image"
+              )
+            );
+
+        image.src =
+          imageUrl;
+      }
+    );
+
+    const maxDimension =
+      1600;
+
+    let width =
+      image.width;
+
+    let height =
+      image.height;
+
+    if (
+      width >
+        maxDimension ||
+      height >
+        maxDimension
+    ) {
+      const scale =
+        Math.min(
+          maxDimension /
+            width,
+          maxDimension /
+            height
+        );
+
+      width = Math.round(
+        width * scale
+      );
+
+      height = Math.round(
+        height * scale
+      );
+    }
+
+    const canvas =
+      document.createElement(
+        "canvas"
+      );
+
+    canvas.width =
+      width;
+
+    canvas.height =
+      height;
+
+    const context =
+      canvas.getContext(
+        "2d"
+      );
+
+    if (!context) {
+      return file;
+    }
+
+    context.fillStyle =
+      "#ffffff";
+
+    context.fillRect(
+      0,
+      0,
+      width,
+      height
+    );
+
+    context.drawImage(
+      image,
+      0,
+      0,
+      width,
+      height
+    );
+
+    const blob =
+      await new Promise<
+        Blob | null
+      >((resolve) => {
+        canvas.toBlob(
+          resolve,
+          "image/jpeg",
+          0.82
+        );
+      });
+
+    if (!blob) {
+      return file;
+    }
+
+    if (
+      blob.size >=
+      file.size
+    ) {
+      return file;
+    }
+
+    const baseName =
+      file.name.replace(
+        /\.[^.]+$/,
+        ""
+      ) || "payment-proof";
+
+    return new File(
+      [blob],
+      `${baseName}.jpg`,
+      {
+        type:
+          "image/jpeg",
+        lastModified:
+          Date.now(),
+      }
+    );
+  } finally {
+    URL.revokeObjectURL(
+      imageUrl
+    );
+  }
+}
+
+async function handleProofChange(
+  event: React.ChangeEvent<HTMLInputElement>
+) {
+  const input =
+    event.currentTarget;
+
+  const file =
+    input.files?.[0];
+
+  if (!file) {
+    setProofInfo(null);
+    return;
+  }
+
+  if (
+    file.size >
+    25 * 1024 * 1024
+  ) {
+    setProofInfo(
+      "This image is over 25 MB."
+    );
+
+    input.value = "";
+    return;
+  }
+
+  setCompressingProof(
+    true
+  );
+
+  setProofInfo(
+    "Preparing payment proof..."
+  );
+
+  try {
+    const compressedFile =
+      await compressPaymentProof(
+        file
+      );
+
+    if (
+      compressedFile.size >
+      10 * 1024 * 1024
+    ) {
+      setProofInfo(
+        "Payment proof is still over 10 MB."
+      );
+
+      input.value = "";
+      return;
+    }
+
+    const dataTransfer =
+      new DataTransfer();
+
+    dataTransfer.items.add(
+      compressedFile
+    );
+
+    input.files =
+      dataTransfer.files;
+
+    const finalMB = (
+      compressedFile.size /
+      1024 /
+      1024
+    ).toFixed(2);
+
+    setProofInfo(
+      `${compressedFile.name} • ${finalMB} MB`
+    );
+  } catch {
+    setProofInfo(
+      `${file.name} • Using original image`
+    );
+  } finally {
+    setCompressingProof(
+      false
+    );
+  }
+}
 
   // =========================================
   // PAGE
@@ -616,6 +873,60 @@ export default function SettlementForm({
         </div>
       </section>
 
+
+      {/* PAYMENT PROOF */}
+
+<section className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+  <p className="text-xs font-medium text-[var(--text-muted)]">
+    Payment proof
+  </p>
+
+  <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+    Optional screenshot of DuitNow, TNG or bank transfer.
+  </p>
+
+  <label className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-[14px] border border-dashed border-[var(--border-strong)] bg-[var(--background)] px-4 py-6 text-center transition hover:border-[var(--accent)]">
+    <span className="text-xl">
+      🧾
+    </span>
+
+    <span className="mt-2 text-sm font-medium">
+      Add payment proof
+    </span>
+
+    <span className="mt-1 text-xs text-[var(--text-muted)]">
+      Choose screenshot or photo
+    </span>
+
+    <input
+      name="paymentProof"
+      type="file"
+      accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+      onChange={
+        handleProofChange
+      }
+      disabled={
+        compressingProof
+      }
+      className="hidden"
+    />
+  </label>
+
+  {proofInfo && (
+    <p
+      className={`mt-3 text-xs ${
+        proofInfo.includes(
+          "over"
+        )
+          ? "text-[var(--danger)]"
+          : "text-[var(--text-muted)]"
+      }`}
+    >
+      {proofInfo}
+    </p>
+  )}
+</section>
+
       {/* SUBMIT */}
 
       <div className="grid grid-cols-2 gap-2">
@@ -633,14 +944,17 @@ export default function SettlementForm({
             noDebt ||
             amountTooHigh ||
             !paymentAmount ||
+            compressingProof ||
             numericPaymentAmount <=
               0
           }
           className="rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[var(--surface-raised)] disabled:text-[var(--text-muted)]"
         >
-          {pending
-            ? "Recording..."
-            : "Record payment"}
+          {compressingProof
+  ? "Preparing proof..."
+  : pending
+  ? "Recording..."
+  : "Record payment"}
         </button>
       </div>
     </form>

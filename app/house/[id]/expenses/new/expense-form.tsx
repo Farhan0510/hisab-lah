@@ -19,6 +19,12 @@ type Member = {
   display_name: string;
 };
 
+type CustomCategory = {
+  id: string;
+  name: string;
+  emoji: string;
+};
+
 type SplitMethod =
   | "equal"
   | "exact"
@@ -44,10 +50,12 @@ const initialExpenseState = {
 export default function ExpenseForm({
   houseId,
   members,
+  customCategories,
   prefill,
 }: {
   houseId: string;
   members: Member[];
+  customCategories: CustomCategory[];
   prefill?: ExpensePrefill;
 }) {
   const [
@@ -762,6 +770,28 @@ onChange={(e) =>
               <option value="other">
                 📦 Other
               </option>
+
+              {customCategories.length > 0 && (
+  <optgroup label="Custom categories">
+    {customCategories.map(
+      (customCategory) => (
+        <option
+          key={
+            customCategory.id
+          }
+          value={
+            customCategory.name
+              .trim()
+              .toLowerCase()
+          }
+        >
+          {customCategory.emoji}{" "}
+          {customCategory.name}
+        </option>
+      )
+    )}
+  </optgroup>
+)}
             </select>
           </div>
 
