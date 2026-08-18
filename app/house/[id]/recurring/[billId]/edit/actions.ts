@@ -29,6 +29,127 @@ function toCents(value: number) {
   return Math.round(value * 100);
 }
 
+function fromCents(value: number) {
+  return value / 100;
+}
+
+function nextRecurringDate(
+  currentDate: string,
+  frequency: string
+) {
+  const [
+    year,
+    month,
+    day,
+  ] = currentDate
+    .split("-")
+    .map(Number);
+
+  if (
+    !year ||
+    !month ||
+    !day
+  ) {
+    throw new Error(
+      "Invalid recurring bill date."
+    );
+  }
+
+  if (
+    frequency === "weekly"
+  ) {
+    const date = new Date(
+      Date.UTC(
+        year,
+        month - 1,
+        day
+      )
+    );
+
+    date.setUTCDate(
+      date.getUTCDate() + 7
+    );
+
+    return date
+      .toISOString()
+      .slice(0, 10);
+  }
+
+  if (
+    frequency === "monthly"
+  ) {
+    let nextYear = year;
+    let nextMonth =
+      month + 1;
+
+    if (nextMonth > 12) {
+      nextMonth = 1;
+      nextYear += 1;
+    }
+
+    const daysInNextMonth =
+      new Date(
+        Date.UTC(
+          nextYear,
+          nextMonth,
+          0
+        )
+      ).getUTCDate();
+
+    const nextDay =
+      Math.min(
+        day,
+        daysInNextMonth
+      );
+
+    return [
+      nextYear,
+      String(
+        nextMonth
+      ).padStart(2, "0"),
+      String(
+        nextDay
+      ).padStart(2, "0"),
+    ].join("-");
+  }
+
+  if (
+    frequency === "yearly"
+  ) {
+    const nextYear =
+      year + 1;
+
+    const daysInMonth =
+      new Date(
+        Date.UTC(
+          nextYear,
+          month,
+          0
+        )
+      ).getUTCDate();
+
+    const nextDay =
+      Math.min(
+        day,
+        daysInMonth
+      );
+
+    return [
+      nextYear,
+      String(
+        month
+      ).padStart(2, "0"),
+      String(
+        nextDay
+      ).padStart(2, "0"),
+    ].join("-");
+  }
+
+  throw new Error(
+    "Invalid recurring frequency."
+  );
+}
+
 async function verifyCanManage(
   houseId: string,
   billId: string
@@ -1004,5 +1125,596 @@ export async function deleteRecurringBill(
 
   redirect(
     `/house/${houseId}/recurring`
+  );
+}
+
+
+export async function createExpenseFromRecurringBill(
+  houseId: string,
+  billId: string,
+  expectedDueDate: string
+) {
+  const supabase =
+    await createClient();
+
+  const {
+    data: { user },
+  } =
+    await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // VERIFY HOUSE MEMBER
+  // =========================================
+
+  const {
+    data: membership,
+  } = await supabase
+    .from("house_members")
+    .select("id")
+    .eq(
+      "house_id",
+      houseId
+    )
+    .eq(
+      "user_id",
+      user.id
+    )
+    .maybeSingle();
+
+  if (!membership) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // LOAD BILL
+  // =========================================
+
+  const {
+    data: bill,
+  } = await supabase
+    .from("recurring_bills")
+    .select(
+      `
+      id,
+      house_id,
+      title,
+      category,
+      amount,
+      paid_by,
+      frequency,
+      next_due_date,
+      notes,
+      split_method
+      `
+    )
+    .eq(
+      "id",
+      billId
+    )
+    .eq(
+      "house_id",
+      houseId
+    )
+    .maybeSingle();
+
+  if (!bill) {
+    redirect(
+      `/house/${houseId}/recurring`
+    );
+  }
+
+  // Prevent stale/double submission.
+  if (
+    bill.next_due_date !==
+    expectedDueDate
+  ) {
+    redirect(
+      `/house/${houseId}/recurring/${billId}?created=already`
+    );
+  }
+
+  // =========================================
+  // CHECK EXISTING CYCLE
+  // =========================================
+
+  const {
+    data: existingExpense,
+  } = await supabase
+    .from("expenses")
+    .select("id")
+    .eq(
+      "house_id",
+      houseId
+    )
+    .eq(
+      "recurring_bill_id",
+      billId
+    )
+    .eq(
+      "recurring_due_date",
+      expectedDueDate
+    )
+    .maybeSingle();
+
+  if (existingExpense) {
+    redirect(
+      `/house/${houseId}/expenses/${existingExpense.id}`
+    );
+  }
+
+  // =========================================
+  // LOAD RECURRING SPLITS
+  // =========================================
+
+  const {
+    data: recurringSplitsData,
+  } = await supabase
+    .from(
+      "recurring_bill_splits"
+    )
+    .select(
+      `
+      member_id,
+      split_value
+      `
+    )
+    .eq(
+      "recurring_bill_id",
+      billId
+    );
+
+  const recurringSplits =
+    recurringSplitsData ?? [];
+
+  if (
+    recurringSplits.length ===
+    0
+  ) {
+    throw new Error(
+      "This recurring bill has no split information."
+    );
+  }
+
+  const amount =
+    Number(bill.amount);
+
+  const totalCents =
+    toCents(amount);
+
+  const splitAmounts: {
+    member_id: string;
+    amount_owed: number;
+  }[] = [];
+
+  // =========================================
+  // EQUAL
+  // =========================================
+
+  if (
+    bill.split_method ===
+    "equal"
+  ) {
+    const count =
+      recurringSplits.length;
+
+    const base =
+      Math.floor(
+        totalCents / count
+      );
+
+    let remainder =
+      totalCents -
+      base * count;
+
+    for (
+      const row of recurringSplits
+    ) {
+      const cents =
+        base +
+        (remainder > 0
+          ? 1
+          : 0);
+
+      if (remainder > 0) {
+        remainder -= 1;
+      }
+
+      splitAmounts.push({
+        member_id:
+          row.member_id,
+        amount_owed:
+          fromCents(cents),
+      });
+    }
+  }
+
+  // =========================================
+  // EXACT
+  // =========================================
+
+  if (
+    bill.split_method ===
+    "exact"
+  ) {
+    let assignedCents = 0;
+
+    for (
+      const row of recurringSplits
+    ) {
+      const value =
+        Number(
+          row.split_value
+        );
+
+      const cents =
+        toCents(value);
+
+      assignedCents += cents;
+
+      splitAmounts.push({
+        member_id:
+          row.member_id,
+        amount_owed:
+          fromCents(cents),
+      });
+    }
+
+    if (
+      assignedCents !==
+      totalCents
+    ) {
+      throw new Error(
+        "Recurring bill exact splits no longer match the total."
+      );
+    }
+  }
+
+  // =========================================
+  // PERCENTAGE
+  // =========================================
+
+  if (
+    bill.split_method ===
+    "percentage"
+  ) {
+    let assignedCents = 0;
+
+    recurringSplits.forEach(
+      (row, index) => {
+        const percentage =
+          Number(
+            row.split_value
+          );
+
+        let cents: number;
+
+        if (
+          index ===
+          recurringSplits.length -
+            1
+        ) {
+          cents =
+            totalCents -
+            assignedCents;
+        } else {
+          cents =
+            Math.round(
+              totalCents *
+                (percentage /
+                  100)
+            );
+
+          assignedCents +=
+            cents;
+        }
+
+        splitAmounts.push({
+          member_id:
+            row.member_id,
+          amount_owed:
+            fromCents(cents),
+        });
+      }
+    );
+  }
+
+  // =========================================
+  // SHARES
+  // =========================================
+
+  if (
+    bill.split_method ===
+    "shares"
+  ) {
+    const totalShares =
+      recurringSplits.reduce(
+        (total, row) =>
+          total +
+          Number(
+            row.split_value
+          ),
+        0
+      );
+
+    if (
+      totalShares <= 0
+    ) {
+      throw new Error(
+        "Recurring bill has invalid share values."
+      );
+    }
+
+    let assignedCents = 0;
+
+    recurringSplits.forEach(
+      (row, index) => {
+        const shares =
+          Number(
+            row.split_value
+          );
+
+        let cents: number;
+
+        if (
+          index ===
+          recurringSplits.length -
+            1
+        ) {
+          cents =
+            totalCents -
+            assignedCents;
+        } else {
+          cents =
+            Math.round(
+              totalCents *
+                (shares /
+                  totalShares)
+            );
+
+          assignedCents +=
+            cents;
+        }
+
+        splitAmounts.push({
+          member_id:
+            row.member_id,
+          amount_owed:
+            fromCents(cents),
+        });
+      }
+    );
+  }
+
+  if (
+    splitAmounts.length ===
+    0
+  ) {
+    throw new Error(
+      "Could not calculate expense splits."
+    );
+  }
+
+  // =========================================
+  // CREATE EXPENSE
+  // =========================================
+
+  const {
+    data: expense,
+    error: expenseError,
+  } = await supabase
+    .from("expenses")
+    .insert({
+      house_id:
+        houseId,
+      title:
+        bill.title,
+      category:
+        bill.category,
+      amount,
+      paid_by:
+        bill.paid_by,
+      split_method:
+        bill.split_method,
+      expense_date:
+        expectedDueDate,
+      notes:
+        bill.notes || null,
+      created_by:
+        user.id,
+      recurring_bill_id:
+        billId,
+      recurring_due_date:
+        expectedDueDate,
+    })
+    .select("id")
+    .single();
+
+  if (
+    expenseError ||
+    !expense
+  ) {
+    if (
+      expenseError?.code ===
+      "23505"
+    ) {
+      const {
+        data: duplicate,
+      } = await supabase
+        .from("expenses")
+        .select("id")
+        .eq(
+          "recurring_bill_id",
+          billId
+        )
+        .eq(
+          "recurring_due_date",
+          expectedDueDate
+        )
+        .maybeSingle();
+
+      if (duplicate) {
+        redirect(
+          `/house/${houseId}/expenses/${duplicate.id}`
+        );
+      }
+    }
+
+    throw new Error(
+      expenseError?.message ||
+        "Could not create expense."
+    );
+  }
+
+  // =========================================
+  // CREATE EXPENSE SPLITS
+  // =========================================
+
+  const {
+    error: splitError,
+  } = await supabase
+    .from("expense_splits")
+    .insert(
+      splitAmounts.map(
+        (split) => ({
+          expense_id:
+            expense.id,
+          member_id:
+            split.member_id,
+          amount_owed:
+            split.amount_owed,
+        })
+      )
+    );
+
+  if (splitError) {
+    await supabase
+      .from("expenses")
+      .delete()
+      .eq(
+        "id",
+        expense.id
+      );
+
+    throw new Error(
+      splitError.message ||
+        "Could not create expense splits."
+    );
+  }
+
+  // =========================================
+  // ADVANCE NEXT DUE DATE
+  // =========================================
+
+  const nextDueDate =
+    nextRecurringDate(
+      expectedDueDate,
+      bill.frequency
+    );
+
+  const {
+    error: advanceError,
+  } = await supabase
+    .from("recurring_bills")
+    .update({
+      next_due_date:
+        nextDueDate,
+    })
+    .eq(
+      "id",
+      billId
+    )
+    .eq(
+      "house_id",
+      houseId
+    )
+    .eq(
+      "next_due_date",
+      expectedDueDate
+    );
+
+  if (advanceError) {
+    await supabase
+      .from("expense_splits")
+      .delete()
+      .eq(
+        "expense_id",
+        expense.id
+      );
+
+    await supabase
+      .from("expenses")
+      .delete()
+      .eq(
+        "id",
+        expense.id
+      );
+
+    throw new Error(
+      advanceError.message ||
+        "Could not advance recurring bill."
+    );
+  }
+
+  // =========================================
+  // AUDIT
+  // =========================================
+
+  await writeAuditLog({
+    supabase,
+    houseId,
+    userId:
+      user.id,
+    action:
+      "create",
+    entityType:
+      "expense",
+    entityId:
+      expense.id,
+    description:
+      `Created expense "${bill.title}" from recurring bill.`,
+    metadata: {
+      recurringBillId:
+        billId,
+      recurringDueDate:
+        expectedDueDate,
+      nextDueDate,
+      amount,
+      splitMethod:
+        bill.split_method,
+      participantCount:
+        splitAmounts.length,
+    },
+  });
+
+  revalidatePath(
+    `/house/${houseId}`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/expenses`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/balances`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/activity`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/recurring`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/recurring/${billId}`
+  );
+
+  redirect(
+    `/house/${houseId}/expenses/${expense.id}?fromRecurring=1`
   );
 }

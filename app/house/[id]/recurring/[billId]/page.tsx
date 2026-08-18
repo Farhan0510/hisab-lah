@@ -2,6 +2,9 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "../../bottom-nav";
+import {
+  createExpenseFromRecurringBill,
+} from "./edit/actions";
 
 function money(amount: number) {
   return `RM ${Number(amount).toFixed(2)}`;
@@ -466,12 +469,32 @@ export default async function RecurringBillDetailPage({
         {/* ACTIONS */}
 
         <section className="mt-7 space-y-2.5">
-          <Link
-            href={`/house/${id}/expenses/new?recurring=${bill.id}`}
-            className="block rounded-[14px] bg-[var(--accent)] py-3.5 text-center text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
-          >
-            Add expense from this bill
-          </Link>
+          <form
+  action={async () => {
+    "use server";
+
+    await createExpenseFromRecurringBill(
+      id,
+      bill.id,
+      bill.next_due_date
+    );
+  }}
+>
+  <button
+    type="submit"
+    className="w-full rounded-[14px] bg-[var(--accent)] py-3.5 text-center text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
+  >
+    Create expense now
+  </button>
+</form>
+
+<p className="px-2 text-center text-[11px] leading-5 text-[var(--text-muted)]">
+  Creates the expense for{" "}
+  {formatDate(
+    bill.next_due_date
+  )}{" "}
+  and moves this bill to its next due date.
+</p>
 
           {canManage && (
             <Link
