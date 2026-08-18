@@ -354,6 +354,34 @@ export default async function HousePage({
   const settlements =
     settlementsData ?? [];
 
+
+      // =========================================
+  // RECURRING BILLS
+  // =========================================
+
+  const {
+    data: recurringBillsData,
+  } = await supabase
+    .from("recurring_bills")
+    .select(
+      `
+      id,
+      title,
+      category,
+      amount,
+      next_due_date,
+      is_active
+      `
+    )
+    .eq("house_id", id)
+    .eq("is_active", true)
+    .order("next_due_date", {
+      ascending: true,
+    });
+
+  const recurringBills =
+    recurringBillsData ?? [];
+
   // =========================================
   // BALANCES
   // =========================================
@@ -484,6 +512,103 @@ export default async function HousePage({
           currentMember.id
         ] || 0
       : 0;
+
+        // =========================================
+  // REMINDERS
+  // =========================================
+
+  const malaysiaTodayParts =
+    new Intl.DateTimeFormat(
+      "en-CA",
+      {
+        timeZone:
+          "Asia/Kuala_Lumpur",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }
+    ).formatToParts(
+      new Date()
+    );
+
+  const reminderYear =
+    malaysiaTodayParts.find(
+      (part) =>
+        part.type === "year"
+    )?.value;
+
+  const reminderMonth =
+    malaysiaTodayParts.find(
+      (part) =>
+        part.type === "month"
+    )?.value;
+
+  const reminderDay =
+    malaysiaTodayParts.find(
+      (part) =>
+        part.type === "day"
+    )?.value;
+
+  const todayDate =
+    new Date(
+      `${reminderYear}-${reminderMonth}-${reminderDay}T00:00:00`
+    );
+
+  const dueBillReminders =
+    recurringBills
+      .map((bill) => {
+        const dueDate =
+          new Date(
+            `${bill.next_due_date}T00:00:00`
+          );
+
+        const difference =
+          dueDate.getTime() -
+          todayDate.getTime();
+
+        const daysUntilDue =
+          Math.round(
+            difference /
+              (
+                1000 *
+                60 *
+                60 *
+                24
+              )
+          );
+
+        return {
+          ...bill,
+          daysUntilDue,
+        };
+      })
+      .filter(
+        (bill) =>
+          bill.daysUntilDue <= 7
+      );
+
+  const debtsYouOwe =
+    currentMember
+      ? debts.filter(
+          (debt) =>
+            debt.fromMemberId ===
+            currentMember.id
+        )
+      : [];
+
+  const debtsOwedToYou =
+    currentMember
+      ? debts.filter(
+          (debt) =>
+            debt.toMemberId ===
+            currentMember.id
+        )
+      : [];
+
+  const reminderCount =
+    dueBillReminders.length +
+    debtsYouOwe.length +
+    debtsOwedToYou.length;
 
   // =========================================
   // THIS MONTH
@@ -743,6 +868,208 @@ export default async function HousePage({
             </Link>
           </div>
         </section>
+
+                {/* REMINDERS */}
+
+        {reminderCount > 0 && (
+          <section className="mt-8">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+                Reminders
+              </h2>
+
+              <span className="rounded-full bg-[var(--warning-soft)] px-2.5 py-1 text-[10px] font-semibold text-[var(--warning)]">
+                {reminderCount}
+              </span>
+            </div>
+
+            <div className="mt-3 space-y-2">
+
+              {/* DUE BILLS */}
+
+              {dueBillReminders.map(
+                (bill) => {
+                  const overdue =
+                    bill.daysUntilDue < 0;
+
+                  const dueToday =
+                    bill.daysUntilDue === 0;
+
+                  let text =
+                    `Due in ${bill.daysUntilDue} days`;
+
+                  if (overdue) {
+                    const daysOverdue =
+                      Math.abs(
+                        bill.daysUntilDue
+                      );
+
+                    text =
+                      `${daysOverdue} day${
+                        daysOverdue === 1
+                          ? ""
+                          : "s"
+                      } overdue`;
+                  } else if (
+                    dueToday
+                  ) {
+                    text =
+                      "Due today";
+                  } else if (
+                    bill.daysUntilDue ===
+                    1
+                  ) {
+                    text =
+                      "Due tomorrow";
+                  }
+
+                  return (
+                    <Link
+                      key={
+                        `bill-${bill.id}`
+                      }
+                      href={`/house/${id}/recurring/${bill.id}`}
+                      className={`flex items-center gap-3 rounded-[16px] border px-4 py-3.5 transition hover:bg-[var(--surface-hover)] ${
+                        overdue
+                          ? "border-[var(--danger)]/25 bg-[var(--danger-soft)]"
+                          : "border-[var(--warning)]/25 bg-[var(--warning-soft)]"
+                      }`}
+                    >
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-raised)] text-lg">
+                        {categoryEmoji(
+                          bill.category
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">
+                          {bill.title}
+                        </p>
+
+                        <p
+                          className={`mt-1 text-xs ${
+                            overdue
+                              ? "text-[var(--danger)]"
+                              : "text-[var(--warning)]"
+                          }`}
+                        >
+                          {text}
+                        </p>
+                      </div>
+
+                      <p className="shrink-0 text-sm font-semibold">
+                        RM{" "}
+                        {Number(
+                          bill.amount
+                        ).toFixed(2)}
+                      </p>
+
+                      <span className="text-[var(--text-muted)]">
+                        ›
+                      </span>
+                    </Link>
+                  );
+                }
+              )}
+
+              {/* YOU OWE */}
+
+              {debtsYouOwe.map(
+                (debt) => {
+                  const toName =
+                    memberMap.get(
+                      debt.toMemberId
+                    ) || "Roommate";
+
+                  return (
+                    <Link
+                      key={
+                        `owe-${debt.fromMemberId}-${debt.toMemberId}`
+                      }
+                      href={`/house/${id}/balances`}
+                      className="flex items-center gap-3 rounded-[16px] border border-[var(--danger)]/20 bg-[var(--danger-soft)] px-4 py-3.5 transition hover:bg-[var(--surface-hover)]"
+                    >
+                      <Avatar
+                        name={
+                          toName
+                        }
+                        url={
+                          avatarUrlByMemberId.get(
+                            debt.toMemberId
+                          ) || null
+                        }
+                      />
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">
+                          Pay {toName}
+                        </p>
+
+                        <p className="mt-1 text-xs text-[var(--danger)]">
+                          You still owe this roommate
+                        </p>
+                      </div>
+
+                      <p className="shrink-0 text-sm font-semibold text-[var(--danger)]">
+                        {money(
+                          debt.amount
+                        )}
+                      </p>
+                    </Link>
+                  );
+                }
+              )}
+
+              {/* OWED TO YOU */}
+
+              {debtsOwedToYou.map(
+                (debt) => {
+                  const fromName =
+                    memberMap.get(
+                      debt.fromMemberId
+                    ) || "Roommate";
+
+                  return (
+                    <Link
+                      key={
+                        `owed-${debt.fromMemberId}-${debt.toMemberId}`
+                      }
+                      href={`/house/${id}/balances`}
+                      className="flex items-center gap-3 rounded-[16px] border border-[var(--accent)]/20 bg-[var(--accent-soft)] px-4 py-3.5 transition hover:bg-[var(--surface-hover)]"
+                    >
+                      <Avatar
+                        name={
+                          fromName
+                        }
+                        url={
+                          avatarUrlByMemberId.get(
+                            debt.fromMemberId
+                          ) || null
+                        }
+                      />
+
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">
+                          {fromName} owes you
+                        </p>
+
+                        <p className="mt-1 text-xs text-[var(--accent)]">
+                          Payment still outstanding
+                        </p>
+                      </div>
+
+                      <p className="shrink-0 text-sm font-semibold text-[var(--accent)]">
+                        {money(
+                          debt.amount
+                        )}
+                      </p>
+                    </Link>
+                  );
+                }
+              )}
+            </div>
+          </section>
+        )}
 
         {/* WHO OWES WHO */}
 

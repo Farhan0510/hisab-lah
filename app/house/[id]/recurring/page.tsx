@@ -258,7 +258,7 @@ export default async function RecurringBillsPage({
 
         <div className="mt-4 rounded-[16px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5">
           <p className="text-xs leading-5 text-[var(--text-muted)]">
-            Recurring bills are reminders/templates. They do not create an expense automatically.
+            RRecurring bills remind the house when regular costs are due. You can create the actual expense from each bill.
           </p>
         </div>
 
