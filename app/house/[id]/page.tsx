@@ -2,6 +2,9 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "./bottom-nav";
+import {
+  snoozeReminder,
+} from "./reminder-actions";
 
 import {
   calculateBalances,
@@ -554,6 +557,49 @@ export default async function HousePage({
       `${reminderYear}-${reminderMonth}-${reminderDay}T00:00:00`
     );
 
+  // =========================================
+  // ACTIVE SNOOZES
+  // =========================================
+
+  const {
+    data: snoozeRowsData,
+  } = await supabase
+    .from(
+      "reminder_snoozes"
+    )
+    .select(
+      `
+      reminder_key,
+      snoozed_until
+      `
+    )
+    .eq(
+      "house_id",
+      id
+    )
+    .eq(
+      "user_id",
+      user.id
+    )
+    .gt(
+      "snoozed_until",
+      new Date().toISOString()
+    );
+
+  const snoozedKeys =
+    new Set(
+      (
+        snoozeRowsData ?? []
+      ).map(
+        (row) =>
+          row.reminder_key
+      )
+    );
+
+  // =========================================
+  // BILL REMINDERS
+  // =========================================
+
   const dueBillReminders =
     recurringBills
       .map((bill) => {
@@ -585,14 +631,27 @@ export default async function HousePage({
       .filter(
         (bill) =>
           bill.daysUntilDue <= 7
+      )
+      .filter(
+        (bill) =>
+          !snoozedKeys.has(
+            `bill:${bill.id}:${bill.next_due_date}`
+          )
       );
+
+  // =========================================
+  // DEBT REMINDERS
+  // =========================================
 
   const debtsYouOwe =
     currentMember
       ? debts.filter(
           (debt) =>
             debt.fromMemberId ===
-            currentMember.id
+              currentMember.id &&
+            !snoozedKeys.has(
+              `owe:${debt.fromMemberId}:${debt.toMemberId}`
+            )
         )
       : [];
 
@@ -601,9 +660,16 @@ export default async function HousePage({
       ? debts.filter(
           (debt) =>
             debt.toMemberId ===
-            currentMember.id
+              currentMember.id &&
+            !snoozedKeys.has(
+              `owed:${debt.fromMemberId}:${debt.toMemberId}`
+            )
         )
       : [];
+
+  // =========================================
+  // REMINDER COUNT
+  // =========================================
 
   const reminderCount =
     dueBillReminders.length +
@@ -869,7 +935,7 @@ export default async function HousePage({
           </div>
         </section>
 
-                {/* REMINDERS */}
+                        {/* REMINDERS */}
 
         {reminderCount > 0 && (
           <section className="mt-8">
@@ -885,17 +951,14 @@ export default async function HousePage({
 
             <div className="mt-3 space-y-2">
 
-              {/* DUE BILLS */}
+              {/* BILL REMINDERS */}
 
               {dueBillReminders.map(
                 (bill) => {
                   const overdue =
                     bill.daysUntilDue < 0;
 
-                  const dueToday =
-                    bill.daysUntilDue === 0;
-
-                  let text =
+                  let dueText =
                     `Due in ${bill.daysUntilDue} days`;
 
                   if (overdue) {
@@ -904,70 +967,97 @@ export default async function HousePage({
                         bill.daysUntilDue
                       );
 
-                    text =
+                    dueText =
                       `${daysOverdue} day${
                         daysOverdue === 1
                           ? ""
                           : "s"
                       } overdue`;
                   } else if (
-                    dueToday
+                    bill.daysUntilDue ===
+                    0
                   ) {
-                    text =
+                    dueText =
                       "Due today";
                   } else if (
                     bill.daysUntilDue ===
                     1
                   ) {
-                    text =
+                    dueText =
                       "Due tomorrow";
                   }
 
+                  const reminderKey =
+                    `bill:${bill.id}:${bill.next_due_date}`;
+
                   return (
-                    <Link
+                    <div
                       key={
-                        `bill-${bill.id}`
+                        reminderKey
                       }
-                      href={`/house/${id}/recurring/${bill.id}`}
-                      className={`flex items-center gap-3 rounded-[16px] border px-4 py-3.5 transition hover:bg-[var(--surface-hover)] ${
+                      className={`flex items-center rounded-[16px] border ${
                         overdue
                           ? "border-[var(--danger)]/25 bg-[var(--danger-soft)]"
                           : "border-[var(--warning)]/25 bg-[var(--warning-soft)]"
                       }`}
                     >
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-raised)] text-lg">
-                        {categoryEmoji(
-                          bill.category
-                        )}
-                      </div>
+                      <Link
+                        href={`/house/${id}/recurring/${bill.id}`}
+                        className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5"
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-raised)] text-lg">
+                          {categoryEmoji(
+                            bill.category
+                          )}
+                        </div>
 
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold">
-                          {bill.title}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold">
+                            {
+                              bill.title
+                            }
+                          </p>
+
+                          <p
+                            className={`mt-1 text-xs ${
+                              overdue
+                                ? "text-[var(--danger)]"
+                                : "text-[var(--warning)]"
+                            }`}
+                          >
+                            {dueText}
+                          </p>
+                        </div>
+
+                        <p className="shrink-0 text-sm font-semibold">
+                          RM{" "}
+                          {Number(
+                            bill.amount
+                          ).toFixed(
+                            2
+                          )}
                         </p>
+                      </Link>
 
-                        <p
-                          className={`mt-1 text-xs ${
-                            overdue
-                              ? "text-[var(--danger)]"
-                              : "text-[var(--warning)]"
-                          }`}
-                        >
-                          {text}
-                        </p>
-                      </div>
+                      <form
+  action={async () => {
+    "use server";
 
-                      <p className="shrink-0 text-sm font-semibold">
-                        RM{" "}
-                        {Number(
-                          bill.amount
-                        ).toFixed(2)}
-                      </p>
-
-                      <span className="text-[var(--text-muted)]">
-                        ›
-                      </span>
-                    </Link>
+    await snoozeReminder(
+      id,
+      reminderKey
+    );
+  }}
+  className="shrink-0 pr-3"
+>
+  <button
+    type="submit"
+    className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[10px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
+  >
+    Remind later
+  </button>
+</form>
+                    </div>
                   );
                 }
               )}
@@ -979,43 +1069,71 @@ export default async function HousePage({
                   const toName =
                     memberMap.get(
                       debt.toMemberId
-                    ) || "Roommate";
+                    ) ||
+                    "Roommate";
+
+                  const reminderKey =
+                    `owe:${debt.fromMemberId}:${debt.toMemberId}`;
 
                   return (
-                    <Link
+                    <div
                       key={
-                        `owe-${debt.fromMemberId}-${debt.toMemberId}`
+                        reminderKey
                       }
-                      href={`/house/${id}/balances`}
-                      className="flex items-center gap-3 rounded-[16px] border border-[var(--danger)]/20 bg-[var(--danger-soft)] px-4 py-3.5 transition hover:bg-[var(--surface-hover)]"
+                      className="flex items-center rounded-[16px] border border-[var(--danger)]/20 bg-[var(--danger-soft)]"
                     >
-                      <Avatar
-                        name={
-                          toName
-                        }
-                        url={
-                          avatarUrlByMemberId.get(
-                            debt.toMemberId
-                          ) || null
-                        }
-                      />
+                      <Link
+                        href={`/house/${id}/balances`}
+                        className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5"
+                      >
+                        <Avatar
+                          name={
+                            toName
+                          }
+                          url={
+                            avatarUrlByMemberId.get(
+                              debt.toMemberId
+                            ) || null
+                          }
+                        />
 
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold">
-                          Pay {toName}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold">
+                            Pay{" "}
+                            {toName}
+                          </p>
+
+                          <p className="mt-1 text-xs text-[var(--danger)]">
+                            You still owe this roommate
+                          </p>
+                        </div>
+
+                        <p className="shrink-0 text-sm font-semibold text-[var(--danger)]">
+                          {money(
+                            debt.amount
+                          )}
                         </p>
+                      </Link>
 
-                        <p className="mt-1 text-xs text-[var(--danger)]">
-                          You still owe this roommate
-                        </p>
-                      </div>
+                      <form
+  action={async () => {
+    "use server";
 
-                      <p className="shrink-0 text-sm font-semibold text-[var(--danger)]">
-                        {money(
-                          debt.amount
-                        )}
-                      </p>
-                    </Link>
+    await snoozeReminder(
+      id,
+      reminderKey
+    );
+  }}
+  className="shrink-0 pr-3"
+>
+  <button
+    type="submit"
+    className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[10px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
+  >
+    Remind later
+  </button>
+</form>
+                    </div>
                   );
                 }
               )}
@@ -1027,47 +1145,81 @@ export default async function HousePage({
                   const fromName =
                     memberMap.get(
                       debt.fromMemberId
-                    ) || "Roommate";
+                    ) ||
+                    "Roommate";
+
+                  const reminderKey =
+                    `owed:${debt.fromMemberId}:${debt.toMemberId}`;
 
                   return (
-                    <Link
+                    <div
                       key={
-                        `owed-${debt.fromMemberId}-${debt.toMemberId}`
+                        reminderKey
                       }
-                      href={`/house/${id}/balances`}
-                      className="flex items-center gap-3 rounded-[16px] border border-[var(--accent)]/20 bg-[var(--accent-soft)] px-4 py-3.5 transition hover:bg-[var(--surface-hover)]"
+                      className="flex items-center rounded-[16px] border border-[var(--accent)]/20 bg-[var(--accent-soft)]"
                     >
-                      <Avatar
-                        name={
-                          fromName
-                        }
-                        url={
-                          avatarUrlByMemberId.get(
-                            debt.fromMemberId
-                          ) || null
-                        }
-                      />
+                      <Link
+                        href={`/house/${id}/balances`}
+                        className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5"
+                      >
+                        <Avatar
+                          name={
+                            fromName
+                          }
+                          url={
+                            avatarUrlByMemberId.get(
+                              debt.fromMemberId
+                            ) || null
+                          }
+                        />
 
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold">
-                          {fromName} owes you
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold">
+                            {
+                              fromName
+                            }{" "}
+                            owes you
+                          </p>
+
+                          <p className="mt-1 text-xs text-[var(--accent)]">
+                            Payment still outstanding
+                          </p>
+                        </div>
+
+                        <p className="shrink-0 text-sm font-semibold text-[var(--accent)]">
+                          {money(
+                            debt.amount
+                          )}
                         </p>
+                      </Link>
 
-                        <p className="mt-1 text-xs text-[var(--accent)]">
-                          Payment still outstanding
-                        </p>
-                      </div>
+                      <form
+  action={async () => {
+    "use server";
 
-                      <p className="shrink-0 text-sm font-semibold text-[var(--accent)]">
-                        {money(
-                          debt.amount
-                        )}
-                      </p>
-                    </Link>
+    await snoozeReminder(
+      id,
+      reminderKey
+    );
+  }}
+  className="shrink-0 pr-3"
+>
+  <button
+    type="submit"
+    className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[10px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
+  >
+    Remind later
+  </button>
+</form>
+                    </div>
                   );
                 }
               )}
             </div>
+
+            <p className="mt-2 px-1 text-[10px] text-[var(--text-muted)]">
+              Remind later hides a reminder for 7 days.
+            </p>
           </section>
         )}
 

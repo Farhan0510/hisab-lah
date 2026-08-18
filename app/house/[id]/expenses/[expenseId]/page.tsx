@@ -164,7 +164,9 @@ export default async function ExpenseDetailPage({
         notes,
         receipt_url,
         created_by,
-        created_at
+        created_at,
+        recurring_bill_id,
+recurring_due_date
         `
       )
       .eq("id", expenseId)
@@ -233,6 +235,48 @@ for (const member of members) {
     memberMap.get(
       expense.paid_by
     ) || "Unknown";
+
+      // =========================================
+  // RECURRING SOURCE
+  // =========================================
+
+  let recurringSource: {
+    id: string;
+    title: string;
+    next_due_date: string;
+    frequency: string;
+    is_active: boolean;
+  } | null = null;
+
+  if (
+    expense.recurring_bill_id
+  ) {
+    const {
+      data: recurringBill,
+    } = await supabase
+      .from("recurring_bills")
+      .select(
+        `
+        id,
+        title,
+        next_due_date,
+        frequency,
+        is_active
+        `
+      )
+      .eq(
+        "id",
+        expense.recurring_bill_id
+      )
+      .eq(
+        "house_id",
+        id
+      )
+      .maybeSingle();
+
+    recurringSource =
+      recurringBill ?? null;
+  }
 
   // =========================================
   // SPLITS
@@ -387,6 +431,66 @@ for (const member of members) {
             </p>
           </div>
         </section>
+
+                {/* RECURRING SOURCE */}
+
+        {expense.recurring_bill_id && (
+          <section className="mt-5 rounded-[18px] border border-[var(--accent)]/20 bg-[var(--accent-soft)] p-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] bg-[var(--surface-raised)] text-lg">
+                🔁
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+                  Recurring expense
+                </p>
+
+                <p className="mt-1 text-sm font-semibold">
+                  {recurringSource?.title ||
+                    expense.title}
+                </p>
+
+                {expense.recurring_due_date && (
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                    This occurrence:{" "}
+                    {formatDate(
+                      expense.recurring_due_date
+                    )}
+                  </p>
+                )}
+
+                {recurringSource && (
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    Next recurring bill:{" "}
+                    {formatDate(
+                      recurringSource.next_due_date
+                    )}
+                  </p>
+                )}
+
+                <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
+                  Editing this expense only changes this occurrence. The recurring bill continues separately.
+                </p>
+              </div>
+            </div>
+
+            {recurringSource && (
+              <Link
+                href={`/house/${id}/recurring/${recurringSource.id}`}
+                className="mt-4 flex items-center justify-between rounded-[13px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm font-medium transition hover:bg-[var(--surface-hover)]"
+              >
+                <span>
+                  View recurring bill
+                </span>
+
+                <span className="text-[var(--accent)]">
+                  →
+                </span>
+              </Link>
+            )}
+          </section>
+        )}
 
         {/* DETAILS */}
 
@@ -663,7 +767,7 @@ for (const member of members) {
               href={`/house/${id}/expenses/${expense.id}/edit`}
               className="rounded-[14px] bg-[var(--accent)] py-3.5 text-center text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
             >
-              Edit expense
+              Edit this expense
             </Link>
 
             <div className="flex items-center justify-center rounded-[14px] border border-[var(--danger)]/30 bg-[var(--danger-soft)]">
