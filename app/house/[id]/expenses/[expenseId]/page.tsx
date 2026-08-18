@@ -4,6 +4,12 @@ import { redirect } from "next/navigation";
 import DeleteExpenseButton from "../delete-expense-button";
 import BottomNav from "../../bottom-nav";
 
+import CommentForm from "./comment-form";
+import {
+  deleteExpenseComment,
+} from "./comment-actions";
+
+
 function money(value: number) {
   return `RM ${value.toFixed(2)}`;
 }
@@ -190,7 +196,8 @@ export default async function ExpenseDetailPage({
       .select(
         `
         id,
-        display_name
+        display_name,
+        user_id
         `
       )
       .eq("house_id", id)
@@ -208,6 +215,19 @@ export default async function ExpenseDetailPage({
         ]
       )
     );
+
+
+    const userNameMap =
+  new Map<string, string>();
+
+for (const member of members) {
+  if (member.user_id) {
+    userNameMap.set(
+      member.user_id,
+      member.display_name
+    );
+  }
+}
 
   const payerName =
     memberMap.get(
@@ -234,6 +254,35 @@ export default async function ExpenseDetailPage({
 
   const splits =
     splitsData ?? [];
+
+
+  // =========================================
+  // COMMENTS
+  // =========================================
+
+  const {
+    data: commentsData,
+  } = await supabase
+    .from("expense_comments")
+    .select(
+      `
+      id,
+      user_id,
+      comment,
+      created_at
+      `
+    )
+    .eq(
+      "expense_id",
+      expenseId
+    )
+    .eq("house_id", id)
+    .order("created_at", {
+      ascending: true,
+    });
+
+  const comments =
+    commentsData ?? [];
 
   // =========================================
   // PRIVATE RECEIPT
@@ -497,6 +546,105 @@ export default async function ExpenseDetailPage({
             </a>
           </section>
         )}
+
+
+        {/* COMMENTS */}
+
+<section className="mt-7">
+  <div className="mb-3 flex items-center justify-between">
+    <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+      Comments
+    </h2>
+
+    <span className="text-xs text-[var(--text-muted)]">
+      {comments.length}
+    </span>
+  </div>
+
+  <div className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+    <CommentForm
+      houseId={id}
+      expenseId={
+        expenseId
+      }
+    />
+  </div>
+
+  {comments.length > 0 && (
+    <div className="mt-3 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+      {comments.map(
+        (
+          comment,
+          index
+        ) => {
+          const authorName =
+            userNameMap.get(
+              comment.user_id
+            ) ||
+            "Former member";
+
+          const canDeleteComment =
+            comment.user_id ===
+              user.id ||
+            house.created_by ===
+              user.id;
+
+          return (
+            <div
+              key={
+                comment.id
+              }
+              className={`px-4 py-4 ${
+                index > 0
+                  ? "border-t border-[var(--border)]"
+                  : ""
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold">
+                    {authorName}
+                  </p>
+
+                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                    {formatCreatedAt(
+                      comment.created_at
+                    )}
+                  </p>
+                </div>
+
+                {canDeleteComment && (
+                  <form
+                    action={async () => {
+                      "use server";
+
+                      await deleteExpenseComment(
+                        id,
+                        expenseId,
+                        comment.id
+                      );
+                    }}
+                  >
+                    <button
+                      type="submit"
+                      className="text-xs font-medium text-[var(--danger)]"
+                    >
+                      Delete
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[var(--text-secondary)]">
+                {comment.comment}
+              </p>
+            </div>
+          );
+        }
+      )}
+    </div>
+  )}
+</section>
 
         {/* CREATED */}
 
