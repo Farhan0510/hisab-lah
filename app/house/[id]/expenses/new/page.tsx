@@ -10,8 +10,9 @@ export default async function NewExpensePage({
 }: {
   params: Promise<{ id: string }>;
   searchParams: Promise<{
-    recurring?: string;
-  }>;
+  recurring?: string;
+  duplicate?: string;
+}>;
 }) {
   const { id } = await params;
   const query = await searchParams;
@@ -108,27 +109,32 @@ export default async function NewExpensePage({
   // OPTIONAL RECURRING BILL PREFILL
   // =========================================
 
-  let recurringPrefill:
-    | {
-        recurringBillId: string;
-        title: string;
-        category: string;
-        amount: string;
-        paidBy: string;
-        splitMethod:
-          | "equal"
-          | "exact"
-          | "percentage"
-          | "shares";
-        participantIds: string[];
-        splitValues: Record<
-          string,
-          string
-        >;
-        notes: string;
-      }
-    | undefined;
+    type ExpensePrefill = {
+    recurringBillId?: string;
+    source:
+      | "recurring"
+      | "duplicate";
+    title: string;
+    category: string;
+    amount: string;
+    paidBy: string;
+    splitMethod:
+      | "equal"
+      | "exact"
+      | "percentage"
+      | "shares";
+    participantIds: string[];
+    splitValues: Record<
+      string,
+      string
+    >;
+    notes: string;
+  };
 
+  let expensePrefill:
+    | ExpensePrefill
+    | undefined;
+    
   if (query.recurring) {
     const {
       data: recurringBill,
@@ -201,7 +207,8 @@ export default async function NewExpensePage({
         }
       }
 
-      recurringPrefill = {
+      expensePrefill = {
+  source: "recurring",
         recurringBillId:
           recurringBill.id,
 
@@ -227,6 +234,169 @@ export default async function NewExpensePage({
 
         notes:
           recurringBill.notes ||
+          "",
+      };
+    }
+  }
+
+    // =========================================
+  // OPTIONAL DUPLICATE EXPENSE PREFILL
+  // =========================================
+
+  if (
+    query.duplicate &&
+    !expensePrefill
+  ) {
+    const {
+      data: sourceExpense,
+    } = await supabase
+      .from("expenses")
+      .select(
+        `
+        id,
+        title,
+        category,
+        amount,
+        paid_by,
+        split_method,
+        notes
+        `
+      )
+      .eq(
+        "id",
+        query.duplicate
+      )
+      .eq(
+        "house_id",
+        id
+      )
+      .maybeSingle();
+
+    if (sourceExpense) {
+      const {
+        data: sourceSplitsData,
+      } = await supabase
+        .from(
+          "expense_splits"
+        )
+        .select(
+          `
+          member_id,
+          amount_owed
+          `
+        )
+        .eq(
+          "expense_id",
+          sourceExpense.id
+        );
+
+      const sourceSplits =
+        sourceSplitsData ?? [];
+
+      const participantIds =
+        sourceSplits.map(
+          (split) =>
+            split.member_id
+        );
+
+      const splitValues: Record<
+        string,
+        string
+      > = {};
+
+      const totalAmount =
+        Number(
+          sourceExpense.amount
+        );
+
+      for (
+        const split of sourceSplits
+      ) {
+        const splitAmount =
+          Number(
+            split.amount_owed
+          );
+
+        if (
+          sourceExpense.split_method ===
+          "exact"
+        ) {
+          splitValues[
+            split.member_id
+          ] =
+            splitAmount.toFixed(
+              2
+            );
+        }
+
+        if (
+          sourceExpense.split_method ===
+          "percentage"
+        ) {
+          const percentage =
+            totalAmount > 0
+              ? (
+                  splitAmount /
+                  totalAmount
+                ) *
+                100
+              : 0;
+
+          splitValues[
+            split.member_id
+          ] =
+            percentage.toFixed(
+              6
+            );
+        }
+
+        if (
+          sourceExpense.split_method ===
+          "shares"
+        ) {
+          /*
+           * Expense rows only store the final
+           * amount owed, not the original share
+           * numbers. Using those amounts as
+           * relative shares preserves the same
+           * proportions when duplicated.
+           */
+          splitValues[
+            split.member_id
+          ] =
+            splitAmount.toFixed(
+              2
+            );
+        }
+      }
+
+      expensePrefill = {
+        source:
+          "duplicate",
+
+        title:
+          sourceExpense.title,
+
+        category:
+          sourceExpense.category,
+
+        amount:
+          String(
+            sourceExpense.amount
+          ),
+
+        paidBy:
+          sourceExpense.paid_by,
+
+        splitMethod:
+          sourceExpense.split_method,
+
+        participantIds,
+
+        splitValues,
+
+        notes:
+          sourceExpense.notes ||
           "",
       };
     }
@@ -265,30 +435,50 @@ export default async function NewExpensePage({
           </p>
         </header>
 
-        {/* RECURRING PREFILL NOTICE */}
+               {/* PREFILL NOTICE */}
 
-        {recurringPrefill && (
-          <div className="mt-5 rounded-[14px] border border-[var(--warning)]/25 bg-[var(--warning-soft)] px-4 py-3">
-            <p className="text-xs font-medium text-[var(--warning)]">
-              Filled from recurring bill
+        {expensePrefill && (
+          <div
+            className={`mt-5 rounded-[14px] border px-4 py-3 ${
+              expensePrefill.source ===
+              "recurring"
+                ? "border-[var(--warning)]/25 bg-[var(--warning-soft)]"
+                : "border-[var(--accent)]/25 bg-[var(--accent-soft)]"
+            }`}
+          >
+            <p
+              className={`text-xs font-medium ${
+                expensePrefill.source ===
+                "recurring"
+                  ? "text-[var(--warning)]"
+                  : "text-[var(--accent)]"
+              }`}
+            >
+              {expensePrefill.source ===
+              "recurring"
+                ? "Filled from recurring bill"
+                : "Duplicating an expense"}
             </p>
 
             <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
-              Review the amount and split before saving the actual expense.
+              {expensePrefill.source ===
+              "recurring"
+                ? "Review the amount and split before saving the actual expense."
+                : "The details and split were copied. The date is set to today and the original receipt and comments are not copied."}
             </p>
           </div>
         )}
 
         {/* FORM */}
 
-                <ExpenseForm
+        <ExpenseForm
           houseId={id}
           members={members}
           customCategories={
             customCategories
           }
           prefill={
-            recurringPrefill
+            expensePrefill
           }
         />
 

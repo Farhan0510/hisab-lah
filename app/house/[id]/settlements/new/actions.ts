@@ -233,20 +233,21 @@ export async function createSettlement(
   // =========================================
 
   const {
-    data: settlementsData,
-    error: settlementsError,
-  } = await supabase
-    .from("settlements")
-    .select(
-      `
-      id,
-      from_member,
-      to_member,
-      amount,
-      settlement_date
-      `
-    )
-    .eq("house_id", houseId);
+  data: settlementsData,
+  error: settlementsError,
+} = await supabase
+  .from("settlements")
+  .select(
+    `
+    id,
+    from_member,
+    to_member,
+    amount,
+    settlement_date,
+    status
+    `
+  )
+  .eq("house_id", houseId);
 
   if (settlementsError) {
     return {
@@ -255,20 +256,27 @@ export async function createSettlement(
     };
   }
 
-  const settlements =
-    settlementsData ?? [];
+  const allSettlements =
+  settlementsData ?? [];
+
+const confirmedSettlements =
+  allSettlements.filter(
+    (settlement) =>
+      settlement.status ===
+      "confirmed"
+  );
 
   // =========================================
   // CALCULATE CURRENT DEBT
   // =========================================
 
   const balances =
-    calculateBalances(
-      members,
-      expenses,
-      splits,
-      settlements
-    );
+  calculateBalances(
+    members,
+    expenses,
+    splits,
+    confirmedSettlements
+  );
 
   const debts =
     simplifyDebts(balances);
@@ -282,6 +290,29 @@ export async function createSettlement(
           toMember
     );
 
+    const pendingAmount =
+  allSettlements
+    .filter(
+      (settlement) =>
+        settlement.status ===
+          "pending" &&
+        settlement.from_member ===
+          fromMember &&
+        settlement.to_member ===
+          toMember
+    )
+    .reduce(
+      (
+        total,
+        settlement
+      ) =>
+        total +
+        Number(
+          settlement.amount
+        ),
+      0
+    );
+
   if (
     !matchingDebt ||
     matchingDebt.amount <= 0
@@ -292,16 +323,32 @@ export async function createSettlement(
     };
   }
 
+  
+
   const amountCents =
     Math.round(
       amount * 100
     );
 
-  const maximumCents =
-    Math.round(
-      matchingDebt.amount *
-        100
-    );
+  const remainingAvailable =
+  Math.max(
+    0,
+    matchingDebt.amount -
+      pendingAmount
+  );
+
+const maximumCents =
+  Math.round(
+    remainingAvailable *
+      100
+  );
+
+  if (maximumCents <= 0) {
+  return {
+    error:
+      "This debt is already covered by a payment waiting for confirmation.",
+  };
+}
 
   if (
     amountCents >
@@ -325,19 +372,25 @@ export async function createSettlement(
   } = await supabase
     .from("settlements")
     .insert({
-      house_id: houseId,
-      from_member:
-        fromMember,
-      to_member:
-        toMember,
-      amount:
-        amountCents / 100,
-      settlement_date:
-        settlementDate,
-      notes,
-      created_by:
-        user.id,
-    })
+  house_id: houseId,
+  from_member:
+    fromMember,
+  to_member:
+    toMember,
+  amount:
+    amountCents / 100,
+  settlement_date:
+    settlementDate,
+  notes,
+  created_by:
+    user.id,
+
+  status: "pending",
+  confirmed_by: null,
+  confirmed_at: null,
+  rejected_by: null,
+  rejected_at: null,
+})
     .select("id")
     .single();
 
@@ -488,10 +541,10 @@ export async function createSettlement(
     entityId:
       settlement.id,
     description:
-      `Recorded a payment of RM ${(
-        amountCents / 100
-      ).toFixed(2)}.`,
-    metadata: {
+  `Submitted a payment of RM ${(
+    amountCents / 100
+  ).toFixed(2)} for confirmation.`,
+    metadata: { 
       fromMember,
       toMember,
       amount:
@@ -499,6 +552,7 @@ export async function createSettlement(
       settlementDate,
       notes,
       proofUrl: proofPath,
+      status: "pending",
     },
   });
 
@@ -515,6 +569,6 @@ export async function createSettlement(
   );
 
   redirect(
-    `/house/${houseId}`
-  );
+  `/house/${houseId}/settlements/${settlement.id}`
+);
 }

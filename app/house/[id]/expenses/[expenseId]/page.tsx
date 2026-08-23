@@ -759,6 +759,27 @@ for (const member of members) {
           )}
         </p>
 
+                {/* DUPLICATE */}
+
+        <Link
+          href={`/house/${id}/expenses/new?duplicate=${expense.id}`}
+          className="mt-7 flex items-center justify-between rounded-[14px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 text-sm font-semibold transition hover:bg-[var(--surface-hover)] active:scale-[0.99]"
+        >
+          <div>
+            <p>
+              Duplicate expense
+            </p>
+
+            <p className="mt-0.5 text-[11px] font-normal text-[var(--text-muted)]">
+              Copy details and split
+            </p>
+          </div>
+
+          <span className="text-lg text-[var(--accent)]">
+            ⧉
+          </span>
+        </Link>
+
         {/* ACTIONS */}
 
         {canManageExpense && (

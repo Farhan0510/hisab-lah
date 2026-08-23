@@ -32,14 +32,20 @@ type SplitMethod =
   | "shares";
 
 type ExpensePrefill = {
-  recurringBillId: string;
+  recurringBillId?: string;
+  source:
+    | "recurring"
+    | "duplicate";
   title: string;
   category: string;
   amount: string;
   paidBy: string;
   splitMethod: SplitMethod;
   participantIds: string[];
-  splitValues: Record<string, string>;
+  splitValues: Record<
+    string,
+    string
+  >;
   notes: string;
 };
 
@@ -121,6 +127,15 @@ export default function ExpenseForm({
     useState(
       prefill?.amount || ""
     );
+
+    const [
+  paidBy,
+  setPaidBy,
+] = useState(
+  prefill?.paidBy ||
+    members[0]?.id ||
+    ""
+);
 
   const [
     receiptInfo,
@@ -534,6 +549,30 @@ setOcrStatus("");
     }
   }
 
+  function selectEveryone() {
+  setSelectedMembers(
+    members.map(
+      (member) => member.id
+    )
+  );
+}
+
+function clearParticipants() {
+  setSelectedMembers([]);
+}
+
+function selectOnlyPayer(
+  payerId: string
+) {
+  if (!payerId) {
+    return;
+  }
+
+  setSelectedMembers([
+    payerId,
+  ]);
+}
+
   function toggleMember(
     memberId: string
   ) {
@@ -633,20 +672,73 @@ setOcrStatus("");
       0
     );
 
+
+    function fillExactEqually() {
+  if (
+    selectedMembers.length === 0 ||
+    numericAmount <= 0
+  ) {
+    return;
+  }
+
+  const totalCents =
+    Math.round(
+      numericAmount * 100
+    );
+
+  const baseCents =
+    Math.floor(
+      totalCents /
+        selectedMembers.length
+    );
+
+  const remainder =
+    totalCents %
+    selectedMembers.length;
+
+  const nextValues: Record<
+    string,
+    string
+  > = {
+    ...splitValues,
+  };
+
+  selectedMembers.forEach(
+    (memberId, index) => {
+      const cents =
+        baseCents +
+        (index < remainder
+          ? 1
+          : 0);
+
+      nextValues[
+        memberId
+      ] = (
+        cents / 100
+      ).toFixed(2);
+    }
+  );
+
+  setSplitValues(
+    nextValues
+  );
+}
+
   return (
     <form
       action={formAction}
       className="mt-7 space-y-5"
     >
-      {prefill && (
-        <input
-          type="hidden"
-          name="recurringBillId"
-          value={
-            prefill.recurringBillId
-          }
-        />
-      )}
+      {prefill?.recurringBillId && (
+  <input
+    type="hidden"
+    name="recurringBillId"
+    value={
+      prefill.recurringBillId
+      
+    }
+  />
+)}
 
       {/* ERROR */}
 
@@ -826,12 +918,14 @@ onChange={(e) =>
         </label>
 
         <select
-          name="paidBy"
-          required
-          defaultValue={
-            prefill?.paidBy ||
-            members[0]?.id
-          }
+  name="paidBy"
+  required
+  value={paidBy}
+  onChange={(e) =>
+    setPaidBy(
+      e.target.value
+    )
+  }
           className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
         >
           {members.map(
@@ -853,18 +947,91 @@ onChange={(e) =>
         </select>
       </section>
 
-      {/* PARTICIPANTS */}
+            {/* PARTICIPANTS */}
 
       <section>
         <div className="mb-3 flex items-center justify-between">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
-            Who was involved?
-          </p>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+              Who joined this expense?
+            </p>
 
-          <span className="text-xs text-[var(--text-muted)]">
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Select the roommates who should share this cost.
+            </p>
+          </div>
+
+          <span className="shrink-0 text-xs text-[var(--text-muted)]">
             {selectedMembers.length} selected
           </span>
         </div>
+
+                {/* QUICK PARTICIPANT CONTROLS */}
+
+        <div className="mb-3 rounded-[16px] border border-[var(--border)] bg-[var(--surface)] p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-[11px] font-medium text-[var(--text-muted)]">
+              Quick selection
+            </p>
+
+            <p className="text-[11px] font-medium text-[var(--accent)]">
+              {selectedMembers.length}/{members.length}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={
+                selectEveryone
+              }
+              className={`rounded-[11px] border px-2 py-2.5 text-[11px] font-medium transition ${
+                selectedMembers.length ===
+                members.length
+                  ? "border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]"
+                  : "border-[var(--border)] bg-[var(--background)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+              }`}
+            >
+              Everyone
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                selectOnlyPayer(
+                  paidBy
+                )
+              }
+              className={`rounded-[11px] border px-2 py-2.5 text-[11px] font-medium transition ${
+                selectedMembers.length ===
+                  1 &&
+                selectedMembers[0] ===
+                  paidBy
+                  ? "border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]"
+                  : "border-[var(--border)] bg-[var(--background)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+              }`}
+            >
+              Only payer
+            </button>
+
+            <button
+              type="button"
+              onClick={
+                clearParticipants
+              }
+              className={`rounded-[11px] border px-2 py-2.5 text-[11px] font-medium transition ${
+                selectedMembers.length ===
+                0
+                  ? "border-[var(--warning)]/30 bg-[var(--warning-soft)] text-[var(--warning)]"
+                  : "border-[var(--border)] bg-[var(--background)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+              }`}
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+
+        {/* MEMBER LIST */}
 
         <div className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
           {members.map(
@@ -901,19 +1068,22 @@ onChange={(e) =>
                   key={
                     member.id
                   }
-                  className={`flex cursor-pointer items-center gap-3 px-4 py-4 transition ${index > 0
+                  className={`flex cursor-pointer items-center gap-3 px-4 py-4 transition ${
+                    index > 0
                       ? "border-t border-[var(--border)]"
                       : ""
-                    } ${selected
+                  } ${
+                    selected
                       ? "bg-[var(--accent-soft)]"
                       : ""
-                    }`}
+                  }`}
                 >
                   <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold ${selected
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold ${
+                      selected
                         ? "border-[var(--accent)]/40 text-[var(--accent)]"
                         : "border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text-secondary)]"
-                      }`}
+                    }`}
                   >
                     {initials}
                   </div>
@@ -946,6 +1116,7 @@ onChange={(e) =>
           )}
         </div>
       </section>
+
 
       {/* SPLIT METHOD */}
 
@@ -1042,11 +1213,38 @@ onChange={(e) =>
           </div>
         )}
 
-      {/* EXACT */}
+            {/* EXACT */}
 
       {splitMethod ===
         "exact" && (
           <div className="space-y-2">
+            <div className="mb-3 flex items-center justify-between rounded-[14px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+              <div>
+                <p className="text-xs font-medium">
+                  Quick fill
+                </p>
+
+                <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                  Divide the total equally, then adjust anyone.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={
+                  fillExactEqually
+                }
+                disabled={
+                  selectedMembers.length ===
+                    0 ||
+                  numericAmount <= 0
+                }
+                className="shrink-0 rounded-[11px] border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3 py-2 text-[11px] font-semibold text-[var(--accent)] transition disabled:cursor-not-allowed disabled:border-[var(--border)] disabled:bg-[var(--surface-raised)] disabled:text-[var(--text-muted)]"
+              >
+                Fill equally
+              </button>
+            </div>
+
             {selectedMemberObjects.map(
               (member) => (
                 <SplitInputRow
@@ -1059,7 +1257,7 @@ onChange={(e) =>
                   name={`split_${member.id}`}
                   value={
                     splitValues[
-                    member.id
+                      member.id
                     ] || ""
                   }
                   onChange={(
@@ -1354,6 +1552,8 @@ onChange={(e) =>
           className="mt-2 w-full resize-none rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
         />
       </section>
+
+    
 
       {/* ACTIONS */}
 
