@@ -323,35 +323,43 @@ export default async function BalancesPage({
   // =========================================
 
   const {
-    data: settlementsData,
-  } = await supabase
-    .from("settlements")
-    .select(
-      `
-      id,
-      from_member,
-      to_member,
-      amount,
-      settlement_date
-      `
-    )
-    .eq("house_id", id);
+  data: settlementsData,
+} = await supabase
+  .from("settlements")
+  .select(
+    `
+    id,
+    from_member,
+    to_member,
+    amount,
+    settlement_date,
+    status
+    `
+  )
+  .eq("house_id", id);
 
-  const settlements =
-    settlementsData ?? [];
+const settlements =
+  settlementsData ?? [];
+
+const confirmedSettlements =
+  settlements.filter(
+    (settlement) =>
+      settlement.status ===
+      "confirmed"
+  );
 
   // =========================================
   // CALCULATE BALANCES
   // =========================================
 
   const balances =
-    calculateBalances(
-      members,
-      expenses,
-      splits,
-      settlements
-    );
-
+  calculateBalances(
+    members,
+    expenses,
+    splits,
+    confirmedSettlements
+  );
+  
   const debts =
     simplifyDebts(
       balances

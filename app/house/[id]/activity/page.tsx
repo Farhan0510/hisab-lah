@@ -32,9 +32,11 @@ function activityIcon(
   }
 
   if (entityType === "settlement") {
-    if (action === "delete") return "↩️";
-    return "💸";
-  }
+  if (action === "delete") return "↩️";
+  if (action === "confirm") return "✅";
+  if (action === "reject") return "❌";
+  return "💸";
+}
 
   if (entityType === "recurring_bill") {
     if (action === "pause") return "⏸️";
@@ -70,10 +72,12 @@ function activityLabel(
   }
 
   if (entityType === "settlement") {
-    if (action === "create") return "Payment recorded";
-    if (action === "delete") return "Payment deleted";
-    return "Payment";
-  }
+  if (action === "create") return "Payment submitted";
+  if (action === "confirm") return "Payment confirmed";
+  if (action === "reject") return "Payment rejected";
+  if (action === "delete") return "Payment deleted";
+  return "Payment";
+}
 
   if (entityType === "recurring_bill") {
     if (action === "create") return "Recurring bill added";

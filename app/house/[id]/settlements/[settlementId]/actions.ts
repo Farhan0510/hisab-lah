@@ -1,0 +1,248 @@
+"use server";
+
+import { createClient } from "@/lib/supabase/server";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { writeAuditLog } from "@/lib/audit";
+
+async function getSettlementContext(
+  houseId: string,
+  settlementId: string
+) {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { data: currentMember } =
+    await supabase
+      .from("house_members")
+      .select("id")
+      .eq("house_id", houseId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+  if (!currentMember) {
+    throw new Error(
+      "You are not a member of this house."
+    );
+  }
+
+  const { data: settlement } =
+    await supabase
+      .from("settlements")
+      .select(
+        `
+        id,
+        from_member,
+        to_member,
+        amount,
+        status
+        `
+      )
+      .eq("id", settlementId)
+      .eq("house_id", houseId)
+      .maybeSingle();
+
+  if (!settlement) {
+    throw new Error(
+      "Payment not found."
+    );
+  }
+
+  return {
+    supabase,
+    user,
+    currentMember,
+    settlement,
+  };
+}
+
+export async function confirmSettlement(
+  houseId: string,
+  settlementId: string
+) {
+  const {
+    supabase,
+    user,
+    currentMember,
+    settlement,
+  } = await getSettlementContext(
+    houseId,
+    settlementId
+  );
+
+  if (
+    settlement.status !==
+    "pending"
+  ) {
+    return;
+  }
+
+  if (
+    settlement.to_member !==
+    currentMember.id
+  ) {
+    throw new Error(
+      "Only the receiver can confirm this payment."
+    );
+  }
+
+  const {
+    error,
+  } = await supabase
+    .from("settlements")
+    .update({
+      status: "confirmed",
+      confirmed_by: user.id,
+      confirmed_at:
+        new Date().toISOString(),
+      rejected_by: null,
+      rejected_at: null,
+    })
+    .eq(
+      "id",
+      settlement.id
+    )
+    .eq(
+      "status",
+      "pending"
+    );
+
+  if (error) {
+    throw new Error(
+      "Could not confirm payment."
+    );
+  }
+
+  await writeAuditLog({
+    supabase,
+    houseId,
+    userId: user.id,
+    action: "confirm",
+    entityType:
+      "settlement",
+    entityId:
+      settlement.id,
+    description:
+      `Confirmed a payment of RM ${Number(
+        settlement.amount
+      ).toFixed(2)}.`,
+    metadata: {
+      status: "confirmed",
+    },
+  });
+
+  revalidatePath(
+    `/house/${houseId}`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/balances`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/activity`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/settlements/${settlementId}`
+  );
+}
+
+export async function rejectSettlement(
+  houseId: string,
+  settlementId: string
+) {
+  const {
+    supabase,
+    user,
+    currentMember,
+    settlement,
+  } = await getSettlementContext(
+    houseId,
+    settlementId
+  );
+
+  if (
+    settlement.status !==
+    "pending"
+  ) {
+    return;
+  }
+
+  if (
+    settlement.to_member !==
+    currentMember.id
+  ) {
+    throw new Error(
+      "Only the receiver can reject this payment."
+    );
+  }
+
+  const {
+    error,
+  } = await supabase
+    .from("settlements")
+    .update({
+      status: "rejected",
+      rejected_by: user.id,
+      rejected_at:
+        new Date().toISOString(),
+      confirmed_by: null,
+      confirmed_at: null,
+    })
+    .eq(
+      "id",
+      settlement.id
+    )
+    .eq(
+      "status",
+      "pending"
+    );
+
+  if (error) {
+    throw new Error(
+      "Could not reject payment."
+    );
+  }
+
+  await writeAuditLog({
+    supabase,
+    houseId,
+    userId: user.id,
+    action: "reject",
+    entityType:
+      "settlement",
+    entityId:
+      settlement.id,
+    description:
+      `Rejected a payment of RM ${Number(
+        settlement.amount
+      ).toFixed(2)}.`,
+    metadata: {
+      status: "rejected",
+    },
+  });
+
+  revalidatePath(
+    `/house/${houseId}`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/balances`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/activity`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/settlements/${settlementId}`
+  );
+}

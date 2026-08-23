@@ -325,37 +325,45 @@ export default async function HousePage({
   // =========================================
 
   const {
-    data: settlementsData,
-  } = await supabase
-    .from("settlements")
-    .select(
-      `
-      id,
-      from_member,
-      to_member,
-      amount,
-      settlement_date,
-      notes,
-      created_at,
-      created_by
-      `
-    )
-    .eq("house_id", id)
-    .order(
-      "settlement_date",
-      {
-        ascending: false,
-      }
-    )
-    .order(
-      "created_at",
-      {
-        ascending: false,
-      }
-    );
+  data: settlementsData,
+} = await supabase
+  .from("settlements")
+  .select(
+    `
+    id,
+    from_member,
+    to_member,
+    amount,
+    settlement_date,
+    notes,
+    created_at,
+    created_by,
+    status
+    `
+  )
+  .eq("house_id", id)
+  .order(
+    "settlement_date",
+    {
+      ascending: false,
+    }
+  )
+  .order(
+    "created_at",
+    {
+      ascending: false,
+    }
+  );
 
-  const settlements =
-    settlementsData ?? [];
+const settlements =
+  settlementsData ?? [];
+
+const confirmedSettlements =
+  settlements.filter(
+    (settlement) =>
+      settlement.status ===
+      "confirmed"
+  );
 
 
       // =========================================
@@ -390,12 +398,12 @@ export default async function HousePage({
   // =========================================
 
   const balances =
-    calculateBalances(
-      members,
-      expenses,
-      splits,
-      settlements
-    );
+  calculateBalances(
+    members,
+    expenses,
+    splits,
+    confirmedSettlements
+  );
 
   const debts =
     simplifyDebts(
@@ -1557,7 +1565,17 @@ export default async function HousePage({
                             : ""
                         }`}
                       >
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+                        <div
+  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+    settlement.status ===
+    "confirmed"
+      ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+      : settlement.status ===
+        "pending"
+      ? "bg-[var(--warning-soft)] text-[var(--warning)]"
+      : "bg-[var(--danger-soft)] text-[var(--danger)]"
+  }`}
+>
                           <PayIcon />
                         </div>
 
@@ -1577,7 +1595,15 @@ export default async function HousePage({
 
                         <div className="shrink-0 text-right">
                           <p
-                            className="text-sm font-semibold text-[var(--accent)]"
+                            className={`text-sm font-semibold ${
+  settlement.status ===
+  "confirmed"
+    ? "text-[var(--accent)]"
+    : settlement.status ===
+      "pending"
+    ? "text-[var(--warning)]"
+    : "text-[var(--text-muted)]"
+}`}
                             style={{
                               fontVariantNumeric:
                                 "tabular-nums",
@@ -1590,9 +1616,25 @@ export default async function HousePage({
                             )}
                           </p>
 
-                          <p className="mt-0.5 text-[9px] uppercase tracking-[0.07em] text-[var(--text-muted)]">
-                            Payment
-                          </p>
+                          <p
+  className={`mt-0.5 text-[9px] font-semibold uppercase tracking-[0.07em] ${
+    settlement.status ===
+    "confirmed"
+      ? "text-[var(--accent)]"
+      : settlement.status ===
+        "pending"
+      ? "text-[var(--warning)]"
+      : "text-[var(--danger)]"
+  }`}
+>
+  {settlement.status ===
+  "confirmed"
+    ? "Confirmed"
+    : settlement.status ===
+      "pending"
+    ? "Pending"
+    : "Rejected"}
+</p>
                         </div>
 
                         <span className="text-[var(--text-muted)]">

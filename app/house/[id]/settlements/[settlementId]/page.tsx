@@ -3,6 +3,10 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import DeleteSettlementButton from "../delete-settlement-button";
 import BottomNav from "../../bottom-nav";
+import {
+  confirmSettlement,
+  rejectSettlement,
+} from "./actions";
 
 function money(amount: number) {
   return `RM ${Math.abs(amount).toFixed(2)}`;
@@ -93,27 +97,20 @@ export default async function SettlementDetailsPage({
   // PAYMENT
   // =========================================
 
-  const { data: settlement } = await supabase
-    .from("settlements")
-    .select(
-  `
-  id,
-  from_member,
-  to_member,
-  amount,
-  settlement_date,
-  notes,
-  proof_url,
-  created_at,
-  created_by
-  `
-)
-    .eq("id", settlementId)
-    .eq("house_id", id)
-    .single();
+   const { data: settlement } =
+    await supabase
+      .from("settlements")
+      .select(
+        "id, from_member, to_member, amount, settlement_date, notes, proof_url, created_at, created_by, status, confirmed_at, rejected_at"
+      )
+      .eq("id", settlementId)
+      .eq("house_id", id)
+      .single();
 
-  if (!settlement) {
-    redirect(`/house/${id}/activity`);
+    if (!settlement) {
+    redirect(
+      `/house/${id}/activity`
+    );
   }
 
   // =========================================
@@ -153,6 +150,21 @@ export default async function SettlementDetailsPage({
   const toName =
     memberMap.get(settlement.to_member) || "Unknown";
 
+const isReceiver =
+  currentMember.id ===
+  settlement.to_member;
+
+const isPending =
+  settlement.status ===
+  "pending";
+
+const isConfirmed =
+  settlement.status ===
+  "confirmed";
+
+const isRejected =
+  settlement.status ===
+  "rejected";
 
       // =========================================
   // PRIVATE PAYMENT PROOF
@@ -267,6 +279,43 @@ export default async function SettlementDetailsPage({
           </div>
         </section>
 
+{/* STATUS */}
+
+<section
+  className={`mt-5 rounded-[16px] border p-4 ${
+    isPending
+      ? "border-[var(--warning)]/25 bg-[var(--warning-soft)]"
+      : isConfirmed
+      ? "border-[var(--accent)]/25 bg-[var(--accent-soft)]"
+      : "border-[var(--danger)]/25 bg-[var(--danger-soft)]"
+  }`}
+>
+  <p
+    className={`text-xs font-semibold ${
+      isPending
+        ? "text-[var(--warning)]"
+        : isConfirmed
+        ? "text-[var(--accent)]"
+        : "text-[var(--danger)]"
+    }`}
+  >
+    {isPending
+      ? "Pending confirmation"
+      : isConfirmed
+      ? "Payment confirmed"
+      : "Payment rejected"}
+  </p>
+
+  <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+    {isPending
+      ? `${toName} needs to confirm that this payment was received.`
+      : isConfirmed
+      ? "This payment now affects the house balances."
+      : "This payment does not affect the house balances."}
+  </p>
+</section>
+
+
         {/* DETAILS */}
 
         <section className="mt-5 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
@@ -340,10 +389,56 @@ export default async function SettlementDetailsPage({
 
         <div className="mt-5 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5">
           <p className="text-xs leading-5 text-[var(--text-muted)]">
-            This payment reduces the outstanding balance between
-            {` ${fromName}`} and {toName}.
+            {isConfirmed
+  ? `This payment reduces the outstanding balance between ${fromName} and ${toName}.`
+  : isPending
+  ? "This payment is waiting for confirmation and does not affect balances yet."
+  : "This rejected payment does not affect balances."}
           </p>
         </div>
+
+        {/* CONFIRM / REJECT */}
+
+{isPending &&
+  isReceiver && (
+    <section className="mt-7 grid grid-cols-2 gap-2">
+      <form
+        action={async () => {
+          "use server";
+
+          await rejectSettlement(
+            id,
+            settlement.id
+          );
+        }}
+      >
+        <button
+          type="submit"
+          className="w-full rounded-[14px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] py-3.5 text-sm font-semibold text-[var(--danger)]"
+        >
+          Reject
+        </button>
+      </form>
+
+      <form
+        action={async () => {
+          "use server";
+
+          await confirmSettlement(
+            id,
+            settlement.id
+          );
+        }}
+      >
+        <button
+          type="submit"
+          className="w-full rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10]"
+        >
+          Confirm received
+        </button>
+      </form>
+    </section>
+  )}
 
         {/* DELETE */}
 
