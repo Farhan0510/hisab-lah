@@ -94,31 +94,46 @@ export async function confirmSettlement(
   }
 
   const {
-    error,
-  } = await supabase
-    .from("settlements")
-    .update({
-      status: "confirmed",
-      confirmed_by: user.id,
-      confirmed_at:
-        new Date().toISOString(),
-      rejected_by: null,
-      rejected_at: null,
-    })
-    .eq(
-      "id",
-      settlement.id
-    )
-    .eq(
-      "status",
-      "pending"
-    );
+  data: updatedSettlement,
+  error,
+} = await supabase
+  .from("settlements")
+  .update({
+    status: "confirmed",
+    confirmed_by: user.id,
+    confirmed_at:
+      new Date().toISOString(),
+    rejected_by: null,
+    rejected_at: null,
+  })
+  .eq(
+    "id",
+    settlement.id
+  )
+  .eq(
+    "status",
+    "pending"
+  )
+  .select(
+    `
+    id,
+    status,
+    confirmed_by,
+    confirmed_at
+    `
+  )
+  .maybeSingle();
 
-  if (error) {
-    throw new Error(
-      "Could not confirm payment."
-    );
-  }
+if (
+  error ||
+  !updatedSettlement ||
+  updatedSettlement.status !==
+    "confirmed"
+) {
+  throw new Error(
+    "Could not confirm payment."
+  );
+}
 
   await writeAuditLog({
     supabase,
@@ -186,31 +201,46 @@ export async function rejectSettlement(
   }
 
   const {
-    error,
-  } = await supabase
-    .from("settlements")
-    .update({
-      status: "rejected",
-      rejected_by: user.id,
-      rejected_at:
-        new Date().toISOString(),
-      confirmed_by: null,
-      confirmed_at: null,
-    })
-    .eq(
-      "id",
-      settlement.id
-    )
-    .eq(
-      "status",
-      "pending"
-    );
+  data: updatedSettlement,
+  error,
+} = await supabase
+  .from("settlements")
+  .update({
+    status: "rejected",
+    rejected_by: user.id,
+    rejected_at:
+      new Date().toISOString(),
+    confirmed_by: null,
+    confirmed_at: null,
+  })
+  .eq(
+    "id",
+    settlement.id
+  )
+  .eq(
+    "status",
+    "pending"
+  )
+  .select(
+    `
+    id,
+    status,
+    rejected_by,
+    rejected_at
+    `
+  )
+  .maybeSingle();
 
-  if (error) {
-    throw new Error(
-      "Could not reject payment."
-    );
-  }
+if (
+  error ||
+  !updatedSettlement ||
+  updatedSettlement.status !==
+    "rejected"
+) {
+  throw new Error(
+    "Could not reject payment."
+  );
+}
 
   await writeAuditLog({
     supabase,

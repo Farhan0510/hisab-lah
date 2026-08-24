@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { login } from "./actions";
+import GoogleLoginButton from "./google-login-button";
 
 export default async function LoginPage({
   searchParams,
@@ -73,11 +74,38 @@ export default async function LoginPage({
           </div>
         )}
 
+{/* GOOGLE */}
+
+<div className="mt-8">
+  <GoogleLoginButton
+    next={safeNext}
+  />
+</div>
+
+{/* DIVIDER */}
+
+<div className="my-6 flex items-center gap-3">
+  <div className="h-px flex-1 bg-[var(--border)]" />
+
+  <span className="text-[10px] font-medium uppercase tracking-[0.10em] text-[var(--text-muted)]">
+    or continue with email
+  </span>
+
+  <div className="h-px flex-1 bg-[var(--border)]" />
+</div>
+
+{/* FORM */}
+
+<form
+  action={login}
+  className="space-y-5"
+></form>
+
         {/* FORM */}
 
         <form
           action={login}
-          className="mt-8 space-y-5"
+          className="space-y-5"
         >
           <input
             type="hidden"

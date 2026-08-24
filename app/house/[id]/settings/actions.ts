@@ -444,3 +444,264 @@ export async function updatePassword(
       "Password changed successfully.",
   };
 }
+
+
+// =========================================
+// LEAVE HOUSE
+// =========================================
+
+export async function leaveHouse(
+  houseId: string
+) {
+  const supabase =
+    await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const {
+    data: membership,
+    error: membershipError,
+  } = await supabase
+    .from("house_members")
+    .select(
+      `
+      id,
+      role,
+      display_name
+      `
+    )
+    .eq("house_id", houseId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (
+    membershipError ||
+    !membership
+  ) {
+    throw new Error(
+      "House membership not found."
+    );
+  }
+
+  if (
+    membership.role === "owner"
+  ) {
+    throw new Error(
+      "The house owner cannot leave. Delete the house instead."
+    );
+  }
+
+  // Keep the member row so old expenses,
+  // splits and balances remain valid.
+  // It simply becomes an unclaimed roommate.
+  const { error } =
+    await supabase
+      .from("house_members")
+      .update({
+        user_id: null,
+      })
+      .eq("id", membership.id)
+      .eq("user_id", user.id);
+
+  if (error) {
+    console.error(
+      "Leave house error:",
+      error
+    );
+
+    throw new Error(
+      "Could not leave the house."
+    );
+  }
+
+  revalidatePath("/dashboard");
+
+  redirect("/dashboard");
+}
+
+// =========================================
+// DELETE HOUSE
+// =========================================
+
+export async function deleteHouse(
+  houseId: string
+) {
+  const supabase =
+    await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const {
+    data: house,
+    error: houseError,
+  } = await supabase
+    .from("houses")
+    .select(
+      `
+      id,
+      created_by
+      `
+    )
+    .eq("id", houseId)
+    .maybeSingle();
+
+  if (
+    houseError ||
+    !house
+  ) {
+    throw new Error(
+      "House not found."
+    );
+  }
+
+  if (
+    house.created_by !==
+    user.id
+  ) {
+    throw new Error(
+      "Only the house owner can delete this house."
+    );
+  }
+
+  const {
+  data: deletedHouse,
+  error,
+} = await supabase
+  .from("houses")
+  .delete()
+  .eq("id", houseId)
+  .eq("created_by", user.id)
+  .select("id")
+  .maybeSingle();
+
+if (
+  error ||
+  !deletedHouse
+) {
+  console.error(
+    "Delete house error:",
+    error
+  );
+
+  throw new Error(
+    "Could not delete the house."
+  );
+}
+
+  revalidatePath("/dashboard");
+
+  redirect("/dashboard");
+}
+
+// =========================================
+// REGENERATE INVITE CODE
+// =========================================
+
+function generateInviteCode() {
+  return Math.random()
+    .toString(36)
+    .substring(2, 8)
+    .toUpperCase();
+}
+
+export async function regenerateInviteCode(
+  houseId: string
+) {
+  const supabase =
+    await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const {
+    data: house,
+    error: houseError,
+  } = await supabase
+    .from("houses")
+    .select(
+      `
+      id,
+      created_by
+      `
+    )
+    .eq("id", houseId)
+    .maybeSingle();
+
+  if (
+    houseError ||
+    !house
+  ) {
+    throw new Error(
+      "House not found."
+    );
+  }
+
+  if (
+    house.created_by !==
+    user.id
+  ) {
+    throw new Error(
+      "Only the house owner can regenerate the invite code."
+    );
+  }
+
+  const newCode =
+    generateInviteCode();
+
+  const {
+    data: updatedHouse,
+    error,
+  } = await supabase
+    .from("houses")
+    .update({
+      invite_code:
+        newCode,
+    })
+    .eq("id", houseId)
+    .eq(
+      "created_by",
+      user.id
+    )
+    .select(
+      `
+      id,
+      invite_code
+      `
+    )
+    .maybeSingle();
+
+  if (
+    error ||
+    !updatedHouse
+  ) {
+    console.error(
+      "Invite regeneration error:",
+      error
+    );
+
+    throw new Error(
+      "Could not regenerate invite code."
+    );
+  }
+
+  revalidatePath(
+    `/house/${houseId}/settings`
+  );
+}

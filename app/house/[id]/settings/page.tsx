@@ -10,6 +10,10 @@ import PasswordForm from "./password-form";
 import RoommateControls from "./roommate-controls";
 import HouseNameForm from "./house-name-form";
 import AvatarForm from "./avatar-form";
+import HouseDangerZone from "./house-danger-zone";
+import {
+  regenerateInviteCode,
+} from "./actions";
 
 function initials(name: string) {
   const parts = name
@@ -334,8 +338,13 @@ if (profile?.avatar_url) {
 
             <div className="mt-4">
               <InviteCode
-                code={house.invite_code}
-              />
+  code={house.invite_code}
+  houseId={id}
+  isOwner={isOwner}
+  regenerateAction={
+    regenerateInviteCode
+  }
+/>
             </div>
           </div>
         </section>
@@ -476,6 +485,29 @@ if (profile?.avatar_url) {
             House
           </p>
 
+          <Link
+  href="/dashboard"
+  className="mb-3 flex items-center gap-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] px-4 py-4 transition hover:bg-[var(--surface-hover)] active:scale-[0.99]"
+>
+  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-lg">
+    🏠
+  </div>
+
+  <div className="min-w-0 flex-1">
+    <p className="text-sm font-medium">
+      Switch house
+    </p>
+
+    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+      Open another house or create a new one
+    </p>
+  </div>
+
+  <span className="text-[var(--text-muted)]">
+    ›
+  </span>
+</Link>
+
           <div className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
             <p className="text-sm font-medium">
               House name
@@ -552,6 +584,22 @@ if (profile?.avatar_url) {
             </span>
           </Link>
         </section>
+
+        {/* DANGER ZONE */}
+
+<section className="mt-7">
+  <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+    Danger zone
+  </p>
+
+  <div className="rounded-[18px] border border-[var(--danger)]/20 bg-[var(--surface)] p-4">
+    <HouseDangerZone
+      houseId={id}
+      houseName={house.name}
+      isOwner={isOwner}
+    />
+  </div>
+</section>
 
         {/* SECURITY */}
 
