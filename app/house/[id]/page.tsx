@@ -427,6 +427,17 @@ const confirmedSettlements =
         user.id
     );
 
+    const pendingConfirmations =
+  currentMember
+    ? settlements.filter(
+        (settlement) =>
+          settlement.status ===
+            "pending" &&
+          settlement.to_member ===
+            currentMember.id
+      )
+    : [];
+
       // =========================================
   // MEMBER AVATARS
   // =========================================
@@ -942,6 +953,44 @@ const confirmedSettlements =
             </Link>
           </div>
         </section>
+
+                {/* PENDING PAYMENT CONFIRMATIONS */}
+
+        {pendingConfirmations.length >
+          0 && (
+          <section className="mt-6">
+            <Link
+              href={`/house/${id}/balances`}
+              className="flex items-center gap-3 rounded-[18px] border border-[var(--warning)]/25 bg-[var(--warning-soft)] px-4 py-4 transition active:scale-[0.99]"
+            >
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-[var(--surface-raised)] text-lg">
+                💸
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">
+                  {pendingConfirmations.length ===
+                  1
+                    ? "1 payment needs your confirmation"
+                    : `${pendingConfirmations.length} payments need your confirmation`}
+                </p>
+
+                <p className="mt-1 text-xs text-[var(--warning)]">
+                  Review payment
+                  {pendingConfirmations.length ===
+                  1
+                    ? ""
+                    : "s"}{" "}
+                  and confirm what you received.
+                </p>
+              </div>
+
+              <span className="text-lg text-[var(--warning)]">
+                →
+              </span>
+            </Link>
+          </section>
+        )}
 
                         {/* REMINDERS */}
 
