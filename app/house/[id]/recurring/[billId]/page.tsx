@@ -165,6 +165,64 @@ export default async function RecurringBillDetailPage({
   const payerName =
     memberMap.get(bill.paid_by) || "Unknown";
 
+  // =========================================
+  // CATEGORY DISPLAY
+  // =========================================
+
+  const builtInCategoryLabels: Record<
+    string,
+    string
+  > = {
+    rent: "🏠 Rent",
+    electricity: "⚡ Electricity",
+    water: "💧 Water",
+    wifi: "📶 Wi-Fi",
+    food: "🍔 Food",
+    groceries: "🛒 Groceries",
+    transport: "🚗 Transport",
+    household: "🧹 Household",
+    other: "📦 Other",
+  };
+
+  let categoryDisplay: string =
+  builtInCategoryLabels[
+    bill.category
+  ] || "";
+  
+  if (!categoryDisplay) {
+    const {
+      data: customCategory,
+    } = await supabase
+      .from("house_categories")
+      .select("name, emoji")
+      .eq("house_id", id)
+      .ilike(
+        "name",
+        bill.category
+      )
+      .maybeSingle();
+
+    if (customCategory) {
+      categoryDisplay =
+        `${customCategory.emoji} ${customCategory.name}`;
+    }
+  }
+
+  if (!categoryDisplay) {
+    categoryDisplay =
+      bill.category
+        .split(/[-_\s]+/)
+        .filter(Boolean)
+        .map(
+          (word: string) =>
+            word
+              .charAt(0)
+              .toUpperCase() +
+            word.slice(1)
+        )
+        .join(" ");
+  }
+
   const isCreator =
     bill.created_by === user.id;
 
@@ -333,7 +391,7 @@ export default async function RecurringBillDetailPage({
 
           <DetailRow
             label="Category"
-            value={bill.category}
+            value={categoryDisplay}
           />
 
           <DetailRow

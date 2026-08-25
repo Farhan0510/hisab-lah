@@ -7,7 +7,7 @@ function money(amount: number) {
   return `RM ${Number(amount).toFixed(2)}`;
 }
 
-function categoryLabel(category: string) {
+function builtInCategoryLabel(category: string) {
   const labels: Record<string, string> = {
     rent: "🏠 Rent",
     electricity: "⚡ Electricity",
@@ -20,7 +20,7 @@ function categoryLabel(category: string) {
     other: "📦 Other",
   };
 
-  return labels[category] || "📦 Other";
+  return labels[category] || null;
 }
 
 function monthName(
@@ -52,9 +52,7 @@ function changeMonth(
   const date = new Date(
     Date.UTC(
       year,
-      month -
-        1 +
-        difference,
+      month - 1 + difference,
       1
     )
   );
@@ -94,6 +92,32 @@ function formatDate(
     new Date(
       `${date}T12:00:00`
     )
+  );
+}
+
+function monthKey(
+  year: number,
+  month: number
+) {
+  return `${year}-${String(
+    month
+  ).padStart(2, "0")}`;
+}
+
+function percentageChange(
+  current: number,
+  previous: number
+) {
+  if (previous === 0) {
+    return current > 0
+      ? null
+      : 0;
+  }
+
+  return (
+    ((current - previous) /
+      previous) *
+    100
   );
 }
 
@@ -212,6 +236,23 @@ export default async function InsightsPage({
       -1
     );
 
+  const previousStartDate =
+    `${previous.year}-${String(
+      previous.month
+    ).padStart(2, "0")}-01`;
+
+  const trendStart =
+    changeMonth(
+      year,
+      month,
+      -5
+    );
+
+  const trendStartDate =
+    `${trendStart.year}-${String(
+      trendStart.month
+    ).padStart(2, "0")}-01`;
+
   // =========================================
   // MEMBERS
   // =========================================
@@ -220,7 +261,11 @@ export default async function InsightsPage({
     await supabase
       .from("house_members")
       .select(
-        "id, display_name"
+        `
+        id,
+        display_name,
+        user_id
+        `
       )
       .eq("house_id", id);
 
@@ -238,7 +283,80 @@ export default async function InsightsPage({
     );
 
   // =========================================
-  // EXPENSES
+  // CUSTOM CATEGORIES
+  // =========================================
+
+  const {
+    data: customCategoriesData,
+  } = await supabase
+    .from("house_categories")
+    .select(
+      `
+      id,
+      name,
+      emoji
+      `
+    )
+    .eq("house_id", id);
+
+  const customCategories =
+    customCategoriesData ?? [];
+
+  const customCategoryMap =
+    new Map(
+      customCategories.map(
+        (category) => [
+          category.name
+            .trim()
+            .toLowerCase(),
+          {
+            name:
+              category.name,
+            emoji:
+              category.emoji,
+          },
+        ]
+      )
+    );
+
+  function categoryDisplay(
+    category: string
+  ) {
+    const builtIn =
+      builtInCategoryLabel(
+        category
+      );
+
+    if (builtIn) {
+      return builtIn;
+    }
+
+    const custom =
+      customCategoryMap.get(
+        category
+          .trim()
+          .toLowerCase()
+      );
+
+    if (custom) {
+      return `${custom.emoji} ${custom.name}`;
+    }
+
+    return category
+      .split(/[-_\s]+/)
+      .filter(Boolean)
+      .map(
+        (word: string) =>
+          word
+            .charAt(0)
+            .toUpperCase() +
+          word.slice(1)
+      )
+      .join(" ");
+  }
+
+  // =========================================
+  // CURRENT MONTH EXPENSES
   // =========================================
 
   const { data: expensesData } =
@@ -271,6 +389,108 @@ export default async function InsightsPage({
     expensesData ?? [];
 
   // =========================================
+  // PREVIOUS MONTH EXPENSES
+  // =========================================
+
+  const {
+    data: previousExpensesData,
+  } = await supabase
+    .from("expenses")
+    .select(
+      `
+      id,
+      title,
+      category,
+      amount,
+      paid_by,
+      expense_date
+      `
+    )
+    .eq("house_id", id)
+    .gte(
+      "expense_date",
+      previousStartDate
+    )
+    .lt(
+      "expense_date",
+      startDate
+    );
+
+  const previousExpenses =
+    previousExpensesData ?? [];
+
+  // =========================================
+  // SIX MONTH TREND
+  // =========================================
+
+  const {
+    data: trendExpensesData,
+  } = await supabase
+    .from("expenses")
+    .select(
+      `
+      id,
+      amount,
+      expense_date
+      `
+    )
+    .eq("house_id", id)
+    .gte(
+      "expense_date",
+      trendStartDate
+    )
+    .lt(
+      "expense_date",
+      nextStartDate
+    );
+
+  const trendExpenses =
+    trendExpensesData ?? [];
+
+  // =========================================
+  // CURRENT MONTH SPLITS
+  // =========================================
+
+  const currentExpenseIds =
+    expenses.map(
+      (expense) =>
+        expense.id
+    );
+
+  let currentSplits: {
+    expense_id: string;
+    member_id: string;
+    amount_owed:
+      | number
+      | string;
+  }[] = [];
+
+  if (
+    currentExpenseIds.length > 0
+  ) {
+    const {
+      data: splitData,
+    } = await supabase
+      .from(
+        "expense_splits"
+      )
+      .select(
+        `
+        expense_id,
+        member_id,
+        amount_owed
+        `
+      )
+      .in(
+        "expense_id",
+        currentExpenseIds
+      );
+
+    currentSplits =
+      splitData ?? [];
+  }
+
+  // =========================================
   // ANALYTICS
   // =========================================
 
@@ -286,6 +506,31 @@ export default async function InsightsPage({
         ),
       0
     );
+
+  const previousTotal =
+    previousExpenses.reduce(
+      (
+        sum,
+        expense
+      ) =>
+        sum +
+        Number(
+          expense.amount
+        ),
+      0
+    );
+
+  const monthChange =
+    percentageChange(
+      totalSpent,
+      previousTotal
+    );
+
+  const average =
+    expenses.length > 0
+      ? totalSpent /
+        expenses.length
+      : 0;
 
   const biggestExpense =
     expenses.length > 0
@@ -304,6 +549,10 @@ export default async function InsightsPage({
               : biggest
         )
       : null;
+
+  // =========================================
+  // CATEGORY TOTALS
+  // =========================================
 
   const categoryTotals:
     Record<
@@ -356,11 +605,141 @@ export default async function InsightsPage({
         b[1] - a[1]
     );
 
-  const average =
-    expenses.length > 0
-      ? totalSpent /
-        expenses.length
-      : 0;
+  // =========================================
+  // PERSONAL SPENDING
+  // =========================================
+
+  const yourPaid =
+    expenses
+      .filter(
+        (expense) =>
+          expense.paid_by ===
+          currentMember.id
+      )
+      .reduce(
+        (
+          sum,
+          expense
+        ) =>
+          sum +
+          Number(
+            expense.amount
+          ),
+        0
+      );
+
+  const yourShare =
+    currentSplits
+      .filter(
+        (split) =>
+          split.member_id ===
+          currentMember.id
+      )
+      .reduce(
+        (
+          sum,
+          split
+        ) =>
+          sum +
+          Number(
+            split.amount_owed
+          ),
+        0
+      );
+
+  const personalDifference =
+    yourPaid -
+    yourShare;
+
+  // =========================================
+  // TOP PAYER
+  // =========================================
+
+  const topPayer =
+    sortedPayers.length > 0
+      ? sortedPayers[0]
+      : null;
+
+  // =========================================
+  // SIX MONTH TREND DATA
+  // =========================================
+
+  const monthlyTrend: {
+    year: number;
+    month: number;
+    label: string;
+    total: number;
+  }[] = [];
+
+  for (
+    let offset = -5;
+    offset <= 0;
+    offset++
+  ) {
+    const point =
+      changeMonth(
+        year,
+        month,
+        offset
+      );
+
+    const key =
+      monthKey(
+        point.year,
+        point.month
+      );
+
+    const total =
+      trendExpenses
+        .filter(
+          (expense) =>
+            expense.expense_date.slice(
+              0,
+              7
+            ) === key
+        )
+        .reduce(
+          (
+            sum,
+            expense
+          ) =>
+            sum +
+            Number(
+              expense.amount
+            ),
+          0
+        );
+
+    monthlyTrend.push({
+      year: point.year,
+      month: point.month,
+      label:
+        new Intl.DateTimeFormat(
+          "en-MY",
+          {
+            month: "short",
+          }
+        ).format(
+          new Date(
+            Date.UTC(
+              point.year,
+              point.month - 1,
+              1
+            )
+          )
+        ),
+      total,
+    });
+  }
+
+  const highestTrendTotal =
+    Math.max(
+      ...monthlyTrend.map(
+        (item) =>
+          item.total
+      ),
+      1
+    );
 
   // =========================================
   // PAGE
@@ -439,6 +818,34 @@ export default async function InsightsPage({
             {money(totalSpent)}
           </p>
 
+          <div className="mt-3">
+            {monthChange === null ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                No spending in the previous month
+              </p>
+            ) : monthChange === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                Same spending as last month
+              </p>
+            ) : (
+              <p
+                className={`text-xs font-medium ${
+                  monthChange > 0
+                    ? "text-[var(--warning)]"
+                    : "text-[var(--accent)]"
+                }`}
+              >
+                {monthChange > 0
+                  ? "↑"
+                  : "↓"}{" "}
+                {Math.abs(
+                  monthChange
+                ).toFixed(1)}
+                % vs last month
+              </p>
+            )}
+          </div>
+
           <div className="mt-5 grid grid-cols-2 divide-x divide-[var(--border)] border-t border-[var(--border)] pt-4">
             <div className="pr-4">
               <p className="text-xs text-[var(--text-muted)]">
@@ -468,8 +875,182 @@ export default async function InsightsPage({
           </div>
         </section>
 
-        {expenses.length ===
-        0 ? (
+        {/* SIX MONTH TREND */}
+
+        <section className="mt-7">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+              Spending trend
+            </h2>
+
+            <span className="text-xs text-[var(--text-muted)]">
+              Last 6 months
+            </span>
+          </div>
+
+          <div className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <div className="flex h-36 items-end gap-2">
+              {monthlyTrend.map(
+                (item) => {
+                  const height =
+                    item.total > 0
+                      ? Math.max(
+                          (item.total /
+                            highestTrendTotal) *
+                            100,
+                          6
+                        )
+                      : 2;
+
+                  const isSelected =
+                    item.year ===
+                      year &&
+                    item.month ===
+                      month;
+
+                  return (
+                    <div
+                      key={`${item.year}-${item.month}`}
+                      className="flex min-w-0 flex-1 flex-col items-center justify-end"
+                    >
+                      <p
+                        className={`mb-2 text-[9px] font-medium ${
+                          isSelected
+                            ? "text-[var(--text-primary)]"
+                            : "text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {item.total > 0
+                          ? `RM${Math.round(
+                              item.total
+                            )}`
+                          : "—"}
+                      </p>
+
+                      <div className="flex h-24 w-full items-end justify-center">
+                        <div
+                          className={`w-full max-w-[28px] rounded-t-[6px] ${
+                            isSelected
+                              ? "bg-[var(--accent)]"
+                              : "bg-[var(--surface-raised)]"
+                          }`}
+                          style={{
+                            height: `${height}%`,
+                          }}
+                        />
+                      </div>
+
+                      <p
+                        className={`mt-2 text-[10px] ${
+                          isSelected
+                            ? "font-semibold text-[var(--accent)]"
+                            : "text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {item.label}
+                      </p>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* YOUR MONTH */}
+
+        <section className="mt-7">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+              Your month
+            </h2>
+
+            <span className="text-xs text-[var(--text-muted)]">
+              Your activity
+            </span>
+          </div>
+
+          <div className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+            <div className="grid grid-cols-2 divide-x divide-[var(--border)]">
+              <div className="p-4">
+                <p className="text-xs text-[var(--text-muted)]">
+                  You paid
+                </p>
+
+                <p
+                  className="mt-1.5 text-lg font-semibold"
+                  style={{
+                    fontVariantNumeric:
+                      "tabular-nums",
+                  }}
+                >
+                  {money(yourPaid)}
+                </p>
+              </div>
+
+              <div className="p-4">
+                <p className="text-xs text-[var(--text-muted)]">
+                  Your share
+                </p>
+
+                <p
+                  className="mt-1.5 text-lg font-semibold"
+                  style={{
+                    fontVariantNumeric:
+                      "tabular-nums",
+                  }}
+                >
+                  {money(yourShare)}
+                </p>
+              </div>
+            </div>
+
+            <div className="border-t border-[var(--border)] px-4 py-4">
+              {Math.abs(
+                personalDifference
+              ) < 0.01 ? (
+                <p className="text-sm text-[var(--text-muted)]">
+                  You paid almost exactly your share this month.
+                </p>
+              ) : personalDifference >
+                0 ? (
+                <>
+                  <p className="text-sm font-medium text-[var(--accent)]">
+                    You fronted{" "}
+                    {money(
+                      personalDifference
+                    )}{" "}
+                    more than your share
+                  </p>
+
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    Part of this may be owed back to you through house balances.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-medium text-[var(--warning)]">
+                    Others fronted{" "}
+                    {money(
+                      Math.abs(
+                        personalDifference
+                      )
+                    )}{" "}
+                    of your share
+                  </p>
+
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    Your final repayment depends on the house&apos;s combined balances.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* EMPTY STATE OR MONTH DETAILS */}
+
+        {expenses.length === 0 ? (
           <div className="mt-7 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-6 text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--surface-raised)] text-xl">
               📊
@@ -504,16 +1085,14 @@ export default async function InsightsPage({
                   className="flex items-center gap-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] px-4 py-4 transition hover:bg-[var(--surface-hover)]"
                 >
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[var(--surface-raised)] text-lg">
-                    {categoryLabel(
+                    {categoryDisplay(
                       biggestExpense.category
                     ).split(" ")[0]}
                   </div>
 
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">
-                      {
-                        biggestExpense.title
-                      }
+                      {biggestExpense.title}
                     </p>
 
                     <p className="mt-1 text-xs text-[var(--text-muted)]">
@@ -546,6 +1125,46 @@ export default async function InsightsPage({
               </section>
             )}
 
+            {/* TOP PAYER */}
+
+            {topPayer && (
+              <section className="mt-7">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+                  Top payer
+                </p>
+
+                <div className="mt-3 flex items-center gap-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-sm">
+                    👑
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">
+                      {memberMap.get(
+                        topPayer[0]
+                      ) || "Unknown"}
+                    </p>
+
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">
+                      Paid the most this month
+                    </p>
+                  </div>
+
+                  <p
+                    className="shrink-0 text-sm font-semibold text-[var(--accent)]"
+                    style={{
+                      fontVariantNumeric:
+                        "tabular-nums",
+                    }}
+                  >
+                    {money(
+                      topPayer[1]
+                    )}
+                  </p>
+                </div>
+              </section>
+            )}
+
             {/* CATEGORIES */}
 
             <section className="mt-7">
@@ -555,9 +1174,7 @@ export default async function InsightsPage({
                 </h2>
 
                 <span className="text-xs text-[var(--text-muted)]">
-                  {
-                    sortedCategories.length
-                  }{" "}
+                  {sortedCategories.length}{" "}
                   {sortedCategories.length ===
                   1
                     ? "category"
@@ -595,7 +1212,7 @@ export default async function InsightsPage({
                       >
                         <div className="flex items-center justify-between gap-4">
                           <p className="text-sm font-medium">
-                            {categoryLabel(
+                            {categoryDisplay(
                               category
                             )}
                           </p>
@@ -647,9 +1264,7 @@ export default async function InsightsPage({
                 </h2>
 
                 <span className="text-xs text-[var(--text-muted)]">
-                  {
-                    sortedPayers.length
-                  }{" "}
+                  {sortedPayers.length}{" "}
                   {sortedPayers.length ===
                   1
                     ? "payer"

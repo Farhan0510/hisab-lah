@@ -162,6 +162,7 @@ export async function GET(
         amount,
         paid_by,
         split_method,
+        is_itemized,
         expense_date,
         notes,
         receipt_url,
@@ -391,6 +392,110 @@ export async function GET(
   }
 
   // =========================================
+  // LOAD ITEMIZED EXPENSE DATA
+  // =========================================
+
+  let expenseItems: {
+    id: string;
+    expense_id: string;
+    name: string;
+    quantity: number;
+    total_amount: number;
+    sort_order: number;
+    created_at: string;
+  }[] = [];
+
+  if (expenseIds.length > 0) {
+    const {
+      data,
+      error,
+    } = await supabase
+      .from("expense_items")
+      .select(
+        `
+        id,
+        expense_id,
+        name,
+        quantity,
+        total_amount,
+        sort_order,
+        created_at
+        `
+      )
+      .in(
+        "expense_id",
+        expenseIds
+      )
+      .order("sort_order");
+
+    if (error) {
+      return NextResponse.json(
+        {
+          error:
+            "Could not load expense items.",
+        },
+        {
+          status: 500,
+        }
+      );
+    }
+
+    expenseItems =
+      data || [];
+  }
+
+  const itemIds =
+    expenseItems.map(
+      (item) => item.id
+    );
+
+  let expenseItemSplits: {
+    id: string;
+    item_id: string;
+    member_id: string;
+    amount_owed: number;
+    created_at: string;
+  }[] = [];
+
+  if (itemIds.length > 0) {
+    const {
+      data,
+      error,
+    } = await supabase
+      .from(
+        "expense_item_splits"
+      )
+      .select(
+        `
+        id,
+        item_id,
+        member_id,
+        amount_owed,
+        created_at
+        `
+      )
+      .in(
+        "item_id",
+        itemIds
+      );
+
+    if (error) {
+      return NextResponse.json(
+        {
+          error:
+            "Could not load expense item splits.",
+        },
+        {
+          status: 500,
+        }
+      );
+    }
+
+    expenseItemSplits =
+      data || [];
+  }
+
+  // =========================================
   // LOAD RECURRING SPLITS
   // =========================================
 
@@ -461,6 +566,16 @@ export async function GET(
       )
     );
 
+  const itemMap =
+    new Map(
+      expenseItems.map(
+        (item) => [
+          item.id,
+          item,
+        ]
+      )
+    );
+
   const recurringTitleMap =
     new Map(
       recurringBills.map(
@@ -484,6 +599,7 @@ export async function GET(
         "Amount (RM)",
         "Paid By",
         "Split Method",
+        "Itemized",
         "Expense Date",
         "Notes",
         "Has Receipt",
@@ -503,6 +619,11 @@ export async function GET(
           ) || "Unknown",
 
           expense.split_method,
+
+          expense.is_itemized
+            ? "Yes"
+            : "No",
+
           expense.expense_date,
           expense.notes || "",
 
@@ -548,6 +669,94 @@ export async function GET(
 
           split.created_at,
         ]
+      )
+    );
+
+  // =========================================
+  // EXPENSE ITEMS CSV
+  // =========================================
+
+  const expenseItemsCsv =
+    makeCsv(
+      [
+        "Item ID",
+        "Expense ID",
+        "Expense",
+        "Item Name",
+        "Quantity",
+        "Item Total (RM)",
+        "Sort Order",
+        "Created At",
+      ],
+      expenseItems.map(
+        (item) => [
+          item.id,
+          item.expense_id,
+
+          expenseTitleMap.get(
+            item.expense_id
+          ) || "Unknown",
+
+          item.name,
+          item.quantity,
+
+          Number(
+            item.total_amount
+          ).toFixed(2),
+
+          item.sort_order,
+          item.created_at,
+        ]
+      )
+    );
+
+  // =========================================
+  // EXPENSE ITEM SPLITS CSV
+  // =========================================
+
+  const expenseItemSplitsCsv =
+    makeCsv(
+      [
+        "Item Split ID",
+        "Item ID",
+        "Expense ID",
+        "Expense",
+        "Item",
+        "Roommate",
+        "Amount Owed (RM)",
+        "Created At",
+      ],
+      expenseItemSplits.map(
+        (split) => {
+          const item =
+            itemMap.get(
+              split.item_id
+            );
+
+          return [
+            split.id,
+            split.item_id,
+            item?.expense_id || "",
+
+            item
+              ? expenseTitleMap.get(
+                  item.expense_id
+                ) || "Unknown"
+              : "Unknown",
+
+            item?.name || "Unknown",
+
+            memberMap.get(
+              split.member_id
+            ) || "Unknown",
+
+            Number(
+              split.amount_owed
+            ).toFixed(2),
+
+            split.created_at,
+          ];
+        }
       )
     );
 
@@ -769,6 +978,16 @@ export async function GET(
   );
 
   zip.file(
+    "expense-items.csv",
+    expenseItemsCsv
+  );
+
+  zip.file(
+    "expense-item-splits.csv",
+    expenseItemSplitsCsv
+  );
+
+  zip.file(
     "payments.csv",
     paymentsCsv
   );
@@ -808,6 +1027,8 @@ export async function GET(
       `Files:`,
       `- expenses.csv`,
       `- expense-splits.csv`,
+      `- expense-items.csv`,
+      `- expense-item-splits.csv`,
       `- payments.csv`,
       `- recurring-bills.csv`,
       `- recurring-bill-splits.csv`,

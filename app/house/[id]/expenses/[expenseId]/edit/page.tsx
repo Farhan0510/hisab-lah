@@ -12,14 +12,11 @@ export default async function EditExpensePage({
     expenseId: string;
   }>;
 }) {
-  const { id, expenseId } = await params;
+  const { id, expenseId } =
+    await params;
 
   const supabase =
     await createClient();
-
-  // =========================================
-  // USER
-  // =========================================
 
   const {
     data: { user },
@@ -61,6 +58,7 @@ export default async function EditExpensePage({
         amount,
         paid_by,
         split_method,
+        is_itemized,
         expense_date,
         notes,
         receipt_url,
@@ -82,7 +80,8 @@ export default async function EditExpensePage({
   // =========================================
 
   const canEdit =
-    house.created_by === user.id ||
+    house.created_by ===
+      user.id ||
     expense.created_by ===
       user.id;
 
@@ -111,7 +110,6 @@ export default async function EditExpensePage({
   const members =
     membersData ?? [];
 
-
   // =========================================
   // CUSTOM CATEGORIES
   // =========================================
@@ -133,7 +131,6 @@ export default async function EditExpensePage({
   const customCategories =
     customCategoriesData ?? [];
 
-
   // =========================================
   // CURRENT SPLITS
   // =========================================
@@ -154,6 +151,96 @@ export default async function EditExpensePage({
 
   const splits =
     splitsData ?? [];
+
+  // =========================================
+  // ITEMIZED DATA
+  // =========================================
+
+  type InitialItem = {
+    id: string;
+    name: string;
+    quantity: number | string;
+    total_amount: number | string;
+    sort_order: number;
+    memberIds: string[];
+  };
+
+  let initialItems:
+    InitialItem[] = [];
+
+  if (expense.is_itemized) {
+    const {
+      data: itemsData,
+    } = await supabase
+      .from("expense_items")
+      .select(
+        `
+        id,
+        name,
+        quantity,
+        total_amount,
+        sort_order
+        `
+      )
+      .eq(
+        "expense_id",
+        expenseId
+      )
+      .order("sort_order");
+
+    const items =
+      itemsData ?? [];
+
+    const itemIds =
+      items.map(
+        (item) => item.id
+      );
+
+    let itemSplits: {
+      item_id: string;
+      member_id: string;
+    }[] = [];
+
+    if (itemIds.length > 0) {
+      const {
+        data: itemSplitsData,
+      } = await supabase
+        .from(
+          "expense_item_splits"
+        )
+        .select(
+          `
+          item_id,
+          member_id
+          `
+        )
+        .in(
+          "item_id",
+          itemIds
+        );
+
+      itemSplits =
+        itemSplitsData ?? [];
+    }
+
+    initialItems =
+      items.map(
+        (item) => ({
+          ...item,
+          memberIds:
+            itemSplits
+              .filter(
+                (split) =>
+                  split.item_id ===
+                  item.id
+              )
+              .map(
+                (split) =>
+                  split.member_id
+              ),
+        })
+      );
+  }
 
   // =========================================
   // PRIVATE RECEIPT
@@ -178,15 +265,9 @@ export default async function EditExpensePage({
     }
   }
 
-  // =========================================
-  // PAGE
-  // =========================================
-
   return (
     <main className="min-h-screen bg-[var(--background)] px-5 pb-8 pt-7 text-[var(--text-primary)]">
       <div className="mx-auto max-w-md pb-28">
-
-        {/* BACK */}
 
         <Link
           href={`/house/${id}/expenses/${expenseId}`}
@@ -194,8 +275,6 @@ export default async function EditExpensePage({
         >
           ← Back
         </Link>
-
-        {/* HEADER */}
 
         <header className="mt-5">
           <p className="text-[12px] font-medium text-[var(--text-muted)]">
@@ -207,24 +286,27 @@ export default async function EditExpensePage({
           </h1>
 
           <p className="mt-1 text-sm leading-6 text-[var(--text-muted)]">
-            Update the expense details, split or receipt.
+            {expense.is_itemized
+              ? "Update the items, assignments, details or receipt."
+              : "Update the expense details, split or receipt."}
           </p>
         </header>
 
-        {/* FORM */}
-
         <EditExpenseForm
-  houseId={id}
-  expense={expense}
-  members={members}
-  splits={splits}
-  customCategories={
-    customCategories
-  }
-  receiptSignedUrl={
-    receiptSignedUrl
-  }
-/>
+          houseId={id}
+          expense={expense}
+          members={members}
+          splits={splits}
+          initialItems={
+            initialItems
+          }
+          customCategories={
+            customCategories
+          }
+          receiptSignedUrl={
+            receiptSignedUrl
+          }
+        />
 
         <BottomNav
           houseId={id}

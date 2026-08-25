@@ -58,7 +58,7 @@ function formatSplitMethod(
   return method;
 }
 
-function categoryLabel(
+function builtInCategoryLabel(
   category: string
 ) {
   const labels: Record<
@@ -80,10 +80,7 @@ function categoryLabel(
     other: "📦 Other",
   };
 
-  return (
-    labels[category] ||
-    "📦 Other"
-  );
+  return labels[category] || null;
 }
 
 function initials(name: string) {
@@ -166,7 +163,8 @@ export default async function ExpenseDetailPage({
         created_by,
         created_at,
         recurring_bill_id,
-recurring_due_date
+        recurring_due_date,
+        is_itemized
         `
       )
       .eq("id", expenseId)
@@ -187,6 +185,56 @@ recurring_due_date
     house.created_by === user.id ||
     expense.created_by ===
       user.id;
+
+  // =========================================
+  // CATEGORY LABEL
+  // =========================================
+
+  let resolvedCategoryLabel =
+    builtInCategoryLabel(
+      expense.category
+    );
+
+  if (!resolvedCategoryLabel) {
+    const {
+      data: customCategory,
+    } = await supabase
+      .from("house_categories")
+      .select(
+        `
+        name,
+        emoji
+        `
+      )
+      .eq("house_id", id)
+      .ilike(
+        "name",
+        expense.category
+      )
+      .maybeSingle();
+
+    if (customCategory) {
+      resolvedCategoryLabel =
+        `${customCategory.emoji} ${customCategory.name}`;
+    }
+  }
+
+  if (!resolvedCategoryLabel) {
+    resolvedCategoryLabel =
+      expense.category
+        .split(/[-_\s]+/)
+        .filter(Boolean)
+        .map(
+          (word: string) =>
+            word.charAt(0).toUpperCase() +
+            word.slice(1)
+        )
+        .join(" ");
+  }
+
+  const categoryDisplay =
+    resolvedCategoryLabel ||
+    "Other";
 
   // =========================================
   // MEMBERS
@@ -299,6 +347,73 @@ for (const member of members) {
   const splits =
     splitsData ?? [];
 
+  // =========================================
+  // ITEMIZED EXPENSE DATA
+  // =========================================
+
+  type ExpenseItem = {
+    id: string;
+    name: string;
+    quantity: number | string;
+    total_amount: number | string;
+    sort_order: number;
+  };
+
+  type ExpenseItemSplit = {
+    item_id: string;
+    member_id: string;
+    amount_owed: number | string;
+  };
+
+  let expenseItems: ExpenseItem[] = [];
+  let expenseItemSplits: ExpenseItemSplit[] = [];
+
+  if (expense.is_itemized) {
+    const {
+      data: itemsData,
+    } = await supabase
+      .from("expense_items")
+      .select(
+        `
+        id,
+        name,
+        quantity,
+        total_amount,
+        sort_order
+        `
+      )
+      .eq("expense_id", expenseId)
+      .order("sort_order", {
+        ascending: true,
+      });
+
+    expenseItems =
+      itemsData ?? [];
+
+    const itemIds =
+      expenseItems.map(
+        (item) => item.id
+      );
+
+    if (itemIds.length > 0) {
+      const {
+        data: itemSplitsData,
+      } = await supabase
+        .from("expense_item_splits")
+        .select(
+          `
+          item_id,
+          member_id,
+          amount_owed
+          `
+        )
+        .in("item_id", itemIds);
+
+      expenseItemSplits =
+        itemSplitsData ?? [];
+    }
+  }
+
 
   // =========================================
   // COMMENTS
@@ -380,10 +495,14 @@ for (const member of members) {
           </h1>
 
           <p className="mt-1 text-sm text-[var(--text-muted)]">
-            {categoryLabel(
-              expense.category
-            )}
+            {categoryDisplay}
           </p>
+
+          {expense.is_itemized && (
+            <span className="mt-3 inline-flex rounded-full border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+              Itemized expense
+            </span>
+          )}
         </header>
 
         {/* TOTAL */}
@@ -504,26 +623,172 @@ for (const member of members) {
 
           <DetailRow
             label="Category"
-            value={categoryLabel(
-              expense.category
-            )}
+            value={categoryDisplay}
           />
 
           <DetailRow
             label="Split method"
-            value={formatSplitMethod(
-              expense.split_method
-            )}
+            value={
+              expense.is_itemized
+                ? "Itemized"
+                : formatSplitMethod(
+                    expense.split_method
+                  )
+            }
             last
           />
         </section>
+
+        {/* ITEMIZED BREAKDOWN */}
+
+        {expense.is_itemized && (
+          <section className="mt-7">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+                Items
+              </h2>
+
+              <span className="text-xs text-[var(--text-muted)]">
+                {expenseItems.length}{" "}
+                {expenseItems.length === 1
+                  ? "item"
+                  : "items"}
+              </span>
+            </div>
+
+            {expenseItems.length === 0 ? (
+              <div className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+                <p className="text-sm text-[var(--text-muted)]">
+                  No item details found.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {expenseItems.map(
+                  (item) => {
+                    const itemAssignments =
+                      expenseItemSplits.filter(
+                        (split) =>
+                          split.item_id ===
+                          item.id
+                      );
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]"
+                      >
+                        <div className="flex items-start justify-between gap-4 px-4 py-4">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold">
+                              {item.name}
+                            </p>
+
+                            <p className="mt-1 text-xs text-[var(--text-muted)]">
+                              Quantity{" "}
+                              {Number(
+                                item.quantity
+                              ).toFixed(
+                                Number(
+                                  item.quantity
+                                ) % 1 ===
+                                  0
+                                  ? 0
+                                  : 2
+                              )}
+                            </p>
+                          </div>
+
+                          <p
+                            className="shrink-0 text-sm font-semibold"
+                            style={{
+                              fontVariantNumeric:
+                                "tabular-nums",
+                            }}
+                          >
+                            {money(
+                              Number(
+                                item.total_amount
+                              )
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="border-t border-[var(--border)]">
+                          {itemAssignments.length ===
+                          0 ? (
+                            <div className="px-4 py-3">
+                              <p className="text-xs text-[var(--text-muted)]">
+                                No roommate assignments found.
+                              </p>
+                            </div>
+                          ) : (
+                            itemAssignments.map(
+                              (
+                                assignment,
+                                index
+                              ) => {
+                                const name =
+                                  memberMap.get(
+                                    assignment.member_id
+                                  ) ||
+                                  "Unknown";
+
+                                return (
+                                  <div
+                                    key={`${item.id}-${assignment.member_id}`}
+                                    className={`flex items-center gap-3 px-4 py-3 ${
+                                      index > 0
+                                        ? "border-t border-[var(--border)]"
+                                        : ""
+                                    }`}
+                                  >
+                                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[10px] font-semibold text-[var(--text-secondary)]">
+                                      {initials(
+                                        name
+                                      )}
+                                    </div>
+
+                                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--text-secondary)]">
+                                      {name}
+                                    </span>
+
+                                    <span
+                                      className="shrink-0 text-xs font-semibold"
+                                      style={{
+                                        fontVariantNumeric:
+                                          "tabular-nums",
+                                      }}
+                                    >
+                                      {money(
+                                        Number(
+                                          assignment.amount_owed
+                                        )
+                                      )}
+                                    </span>
+                                  </div>
+                                );
+                              }
+                            )
+                          )}
+                        </div>
+                      </div>
+                    );
+                  }
+                )}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* SPLIT BREAKDOWN */}
 
         <section className="mt-7">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
-              Split breakdown
+              {expense.is_itemized
+                ? "Final share by roommate"
+                : "Split breakdown"}
             </h2>
 
             <span className="text-xs text-[var(--text-muted)]">
@@ -771,14 +1036,16 @@ for (const member of members) {
             </p>
 
             <p className="mt-0.5 text-[11px] font-normal text-[var(--text-muted)]">
-              Copy details and split
+              {expense.is_itemized
+                ? "Copy details, items and roommate assignments"
+                : "Copy details and split"}
             </p>
           </div>
 
           <span className="text-lg text-[var(--accent)]">
             ⧉
           </span>
-        </Link>
+        </Link> 
 
         {/* ACTIONS */}
 

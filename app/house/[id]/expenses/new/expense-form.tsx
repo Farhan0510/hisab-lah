@@ -31,6 +31,14 @@ type SplitMethod =
   | "percentage"
   | "shares";
 
+type ItemizedItem = {
+  id: string;
+  name: string;
+  quantity: string;
+  totalAmount: string;
+  memberIds: string[];
+};
+
 type ExpensePrefill = {
   recurringBillId?: string;
   source:
@@ -47,6 +55,13 @@ type ExpensePrefill = {
     string
   >;
   notes: string;
+  isItemized?: boolean;
+  itemizedItems?: {
+    name: string;
+    quantity: string;
+    totalAmount: string;
+    memberIds: string[];
+  }[];
 };
 
 const initialExpenseState = {
@@ -157,6 +172,46 @@ export default function ExpenseForm({
   >(
     prefill?.splitValues || {}
   );
+
+
+  const initialIsItemized =
+  prefill?.isItemized === true;
+
+const [
+  isItemized,
+  setIsItemized,
+] = useState<boolean>(
+  initialIsItemized
+);
+
+  const [
+  itemizedItems,
+  setItemizedItems,
+] = useState<ItemizedItem[]>(
+  initialIsItemized &&
+  prefill?.itemizedItems?.length
+    ? prefill.itemizedItems.map(
+        (item, index) => ({
+          id: `prefill-item-${index}`,
+          name: item.name,
+          quantity: item.quantity,
+          totalAmount: item.totalAmount,
+          memberIds: item.memberIds,
+        })
+      )
+    : [
+        {
+          id: "item-1",
+          name: "",
+          quantity: "1",
+          totalAmount: "",
+          memberIds: members.map(
+            (member) =>
+              member.id
+          ),
+        },
+      ]
+);
 
   const boundAction =
     createExpense.bind(
@@ -624,8 +679,49 @@ function selectOnlyPayer(
       ]
     );
 
+  const itemizedTotal =
+    itemizedItems.reduce(
+      (total, item) =>
+        total +
+        (Number(
+          item.totalAmount
+        ) || 0),
+      0
+    );
+
+  const itemizedMemberIds =
+    Array.from(
+      new Set(
+        itemizedItems.flatMap(
+          (item) =>
+            item.memberIds
+        )
+      )
+    );
+
+  const itemizedHasInvalidItem =
+    itemizedItems.some(
+      (item) =>
+        !item.name.trim() ||
+        !Number.isFinite(
+          Number(item.quantity)
+        ) ||
+        Number(item.quantity) <= 0 ||
+        !Number.isFinite(
+          Number(
+            item.totalAmount
+          )
+        ) ||
+        Number(
+          item.totalAmount
+        ) < 0 ||
+        item.memberIds.length === 0
+    );
+
   const numericAmount =
-    Number(amount) || 0;
+    isItemized
+      ? itemizedTotal
+      : Number(amount) || 0;
 
   const exactTotal =
     selectedMemberObjects.reduce(
@@ -724,6 +820,161 @@ function selectOnlyPayer(
   );
 }
 
+  function addItemizedItem() {
+    setItemizedItems(
+      (current) => [
+        ...current,
+        {
+          id: `${Date.now()}-${Math.random()}`,
+          name: "",
+          quantity: "1",
+          totalAmount: "",
+          memberIds: members.map(
+            (member) =>
+              member.id
+          ),
+        },
+      ]
+    );
+  }
+
+  function removeItemizedItem(
+    itemId: string
+  ) {
+    setItemizedItems(
+      (current) =>
+        current.length <= 1
+          ? current
+          : current.filter(
+              (item) =>
+                item.id !==
+                itemId
+            )
+    );
+  }
+
+  function updateItemizedItem(
+    itemId: string,
+    field:
+      | "name"
+      | "quantity"
+      | "totalAmount",
+    value: string
+  ) {
+    setItemizedItems(
+      (current) =>
+        current.map(
+          (item) =>
+            item.id === itemId
+              ? {
+                  ...item,
+                  [field]:
+                    value,
+                }
+              : item
+        )
+    );
+  }
+
+  function toggleItemMember(
+    itemId: string,
+    memberId: string
+  ) {
+    setItemizedItems(
+      (current) =>
+        current.map(
+          (item) => {
+            if (
+              item.id !==
+              itemId
+            ) {
+              return item;
+            }
+
+            const selected =
+              item.memberIds.includes(
+                memberId
+              );
+
+            return {
+              ...item,
+              memberIds: selected
+                ? item.memberIds.filter(
+                    (id) =>
+                      id !==
+                      memberId
+                  )
+                : [
+                    ...item.memberIds,
+                    memberId,
+                  ],
+            };
+          }
+        )
+    );
+  }
+
+  function assignItemToEveryone(
+    itemId: string
+  ) {
+    setItemizedItems(
+      (current) =>
+        current.map(
+          (item) =>
+            item.id === itemId
+              ? {
+                  ...item,
+                  memberIds:
+                    members.map(
+                      (member) =>
+                        member.id
+                    ),
+                }
+              : item
+        )
+    );
+  }
+
+  function assignItemToPayer(
+    itemId: string
+  ) {
+    if (!paidBy) {
+      return;
+    }
+
+    setItemizedItems(
+      (current) =>
+        current.map(
+          (item) =>
+            item.id === itemId
+              ? {
+                  ...item,
+                  memberIds: [
+                    paidBy,
+                  ],
+                }
+              : item
+        )
+    );
+  }
+
+  const serializedItemizedData =
+    JSON.stringify(
+      itemizedItems.map(
+        (item) => ({
+          name: item.name.trim(),
+          quantity: Number(
+            item.quantity
+          ),
+          totalAmount: Number(
+            item.totalAmount
+          ),
+          memberIds:
+            item.memberIds,
+        })
+      )
+    );
+
   return (
     <form
       action={formAction}
@@ -739,6 +990,26 @@ function selectOnlyPayer(
     }
   />
 )}
+
+      <input
+        type="hidden"
+        name="isItemized"
+        value={
+          isItemized
+            ? "true"
+            : "false"
+        }
+      />
+
+      {isItemized && (
+        <input
+          type="hidden"
+          name="itemizedData"
+          value={
+            serializedItemizedData
+          }
+        />
+      )}
 
       {/* ERROR */}
 
@@ -794,11 +1065,22 @@ onChange={(e) =>
 
               <input
                 name="amount"
-                value={amount}
-                onChange={(e) =>
-                  setAmount(
-                    e.target.value
-                  )
+                value={
+                  isItemized
+                    ? itemizedTotal.toFixed(
+                        2
+                      )
+                    : amount
+                }
+                onChange={(e) => {
+                  if (!isItemized) {
+                    setAmount(
+                      e.target.value
+                    );
+                  }
+                }}
+                readOnly={
+                  isItemized
                 }
                 type="number"
                 step="0.01"
@@ -946,6 +1228,292 @@ onChange={(e) =>
           )}
         </select>
       </section>
+
+      {/* SPLIT STYLE */}
+
+      <section>
+        <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+          Split style
+        </p>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              setIsItemized(false)
+            }
+            className={`rounded-[14px] border px-3 py-3 text-xs font-medium transition ${
+              !isItemized
+                ? "border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+            }`}
+          >
+            Normal split
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setIsItemized(true)
+            }
+            className={`rounded-[14px] border px-3 py-3 text-xs font-medium transition ${
+              isItemized
+                ? "border-[var(--accent)]/50 bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+            }`}
+          >
+            Split by items
+          </button>
+        </div>
+
+        <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
+          {isItemized
+            ? "Add each item and choose who should share it. The expense total is calculated automatically."
+            : "Split the full expense using equal, exact, percentage or shares."}
+        </p>
+      </section>
+
+      {/* ITEMIZED SPLIT */}
+
+      {isItemized && (
+        <section className="space-y-3">
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+                Items
+              </p>
+
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                Shared items are divided equally between the roommates assigned to that item.
+              </p>
+            </div>
+
+            <span className="shrink-0 text-xs font-semibold text-[var(--accent)]">
+              RM {itemizedTotal.toFixed(2)}
+            </span>
+          </div>
+
+          {itemizedItems.map(
+            (item, itemIndex) => (
+              <div
+                key={item.id}
+                className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-sm font-semibold">
+                    Item {itemIndex + 1}
+                  </p>
+
+                  {itemizedItems.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        removeItemizedItem(
+                          item.id
+                        )
+                      }
+                      className="text-xs font-medium text-[var(--danger)]"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-4 space-y-3">
+                  <div>
+                    <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
+                      Item name
+                    </label>
+
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={item.name}
+                      onChange={(e) =>
+                        updateItemizedItem(
+                          item.id,
+                          "name",
+                          e.target.value
+                        )
+                      }
+                      placeholder="Milk"
+                      className="w-full rounded-[13px] border border-[var(--border)] bg-[var(--background)] px-3.5 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-[0.8fr_1.2fr] gap-2">
+                    <div>
+                      <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
+                        Qty
+                      </label>
+
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={
+                          item.quantity
+                        }
+                        onChange={(e) =>
+                          updateItemizedItem(
+                            item.id,
+                            "quantity",
+                            e.target.value
+                          )
+                        }
+                        className="w-full rounded-[13px] border border-[var(--border)] bg-[var(--background)] px-3.5 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
+                        Item total
+                      </label>
+
+                      <div className="flex overflow-hidden rounded-[13px] border border-[var(--border)] bg-[var(--background)] focus-within:border-[var(--accent)]">
+                        <span className="flex items-center border-r border-[var(--border)] px-3 text-xs text-[var(--text-muted)]">
+                          RM
+                        </span>
+
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={
+                            item.totalAmount
+                          }
+                          onChange={(e) =>
+                            updateItemizedItem(
+                              item.id,
+                              "totalAmount",
+                              e.target.value
+                            )
+                          }
+                          placeholder="0.00"
+                          className="min-w-0 flex-1 bg-transparent px-3 py-3 text-sm text-[var(--text-primary)] outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-[var(--border)] pt-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-medium">
+                          Who shares this item?
+                        </p>
+
+                        <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                          {item.memberIds.length} selected
+                        </p>
+                      </div>
+
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            assignItemToEveryone(
+                              item.id
+                            )
+                          }
+                          className="rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-[10px] font-medium text-[var(--text-secondary)]"
+                        >
+                          Everyone
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            assignItemToPayer(
+                              item.id
+                            )
+                          }
+                          className="rounded-[9px] border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-[10px] font-medium text-[var(--text-secondary)]"
+                        >
+                          Payer
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {members.map(
+                        (member) => {
+                          const selected =
+                            item.memberIds.includes(
+                              member.id
+                            );
+
+                          return (
+                            <button
+                              key={member.id}
+                              type="button"
+                              onClick={() =>
+                                toggleItemMember(
+                                  item.id,
+                                  member.id
+                                )
+                              }
+                              className={`rounded-full border px-3 py-2 text-[11px] font-medium transition ${
+                                selected
+                                  ? "border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]"
+                                  : "border-[var(--border)] bg-[var(--background)] text-[var(--text-secondary)]"
+                              }`}
+                            >
+                              {member.display_name}
+                            </button>
+                          );
+                        }
+                      )}
+                    </div>
+
+                    {item.memberIds.length === 0 && (
+                      <p className="mt-2 text-[11px] text-[var(--warning)]">
+                        Select at least one roommate.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )
+          )}
+
+          <button
+            type="button"
+            onClick={addItemizedItem}
+            className="w-full rounded-[14px] border border-dashed border-[var(--border-strong)] bg-[var(--surface)] px-4 py-3 text-sm font-medium text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+          >
+            + Add another item
+          </button>
+
+          <div
+            className={`rounded-[14px] border px-4 py-3 ${
+              itemizedTotal > 0 &&
+              !itemizedHasInvalidItem
+                ? "border-[var(--accent)]/30 bg-[var(--accent-soft)]"
+                : "border-[var(--warning)]/25 bg-[var(--warning-soft)]"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-medium">
+                  Item total
+                </p>
+
+                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                  This becomes the expense amount automatically.
+                </p>
+              </div>
+
+              <p className="shrink-0 text-base font-semibold">
+                RM {itemizedTotal.toFixed(2)}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {!isItemized && (
+        <>
 
             {/* PARTICIPANTS */}
 
@@ -1380,6 +1948,9 @@ onChange={(e) =>
           </div>
         )}
 
+        </>
+      )}
+
       {/* RECEIPT */}
 
       <section className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
@@ -1571,8 +2142,12 @@ onChange={(e) =>
   pending ||
   compressingReceipt ||
   scanningReceipt ||
-  selectedMembers.length ===
-    0
+  (isItemized
+    ? itemizedItems.length === 0 ||
+      itemizedMemberIds.length === 0 ||
+      itemizedTotal <= 0 ||
+      itemizedHasInvalidItem
+    : selectedMembers.length === 0)
 }
           className="rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[var(--surface-raised)] disabled:text-[var(--text-muted)]"
         >

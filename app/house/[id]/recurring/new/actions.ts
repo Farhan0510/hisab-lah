@@ -132,7 +132,7 @@ export async function createRecurringBill(
     };
   }
 
-  const validCategories = [
+  const builtInCategories = new Set([
     "rent",
     "electricity",
     "water",
@@ -142,17 +142,24 @@ export async function createRecurringBill(
     "transport",
     "household",
     "other",
-  ];
+  ]);
 
-  if (
-    !validCategories.includes(
-      category
-    )
-  ) {
-    return {
-      error:
-        "Invalid category.",
-    };
+  if (!builtInCategories.has(category)) {
+    const {
+      data: customCategory,
+    } = await supabase
+      .from("house_categories")
+      .select("id")
+      .eq("house_id", houseId)
+      .ilike("name", category)
+      .maybeSingle();
+
+    if (!customCategory) {
+      return {
+        error:
+          "Invalid category.",
+      };
+    }
   }
 
   const validFrequencies = [

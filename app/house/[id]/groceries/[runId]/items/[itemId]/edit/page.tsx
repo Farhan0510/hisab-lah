@@ -1,0 +1,317 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import GroceryMemberSelector from "../../../../grocery-member-selector";
+import {
+  updateGroceryItem,
+} from "../../../actions";
+
+export default async function EditGroceryItemPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{
+    id: string;
+    runId: string;
+    itemId: string;
+  }>;
+  searchParams: Promise<{
+    error?: string;
+  }>;
+}) {
+  const {
+    id,
+    runId,
+    itemId,
+  } = await params;
+
+  const query =
+    await searchParams;
+
+  const supabase =
+    await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const {
+    data: membersData,
+  } = await supabase
+    .from("house_members")
+    .select(
+      `
+      id,
+      display_name,
+      user_id,
+      created_at
+      `
+    )
+    .eq("house_id", id)
+    .order("created_at");
+
+  const houseMembers =
+    membersData ?? [];
+
+  const currentMember =
+    houseMembers.find(
+      (member) =>
+        member.user_id ===
+        user.id
+    );
+
+  if (!currentMember) {
+    redirect("/dashboard");
+  }
+
+  const {
+    data: run,
+  } = await supabase
+    .from("grocery_runs")
+    .select(
+      `
+      id,
+      title,
+      status
+      `
+    )
+    .eq("id", runId)
+    .eq("house_id", id)
+    .maybeSingle();
+
+  if (!run) {
+    redirect(
+      `/house/${id}/groceries`
+    );
+  }
+
+  if (
+    run.status !==
+    "draft"
+  ) {
+    redirect(
+      `/house/${id}/groceries/${runId}`
+    );
+  }
+
+  const {
+    data: runMemberRows,
+  } = await supabase
+    .from(
+      "grocery_run_members"
+    )
+    .select("member_id")
+    .eq(
+      "grocery_run_id",
+      runId
+    );
+
+  const runMemberIds =
+    new Set(
+      (
+        runMemberRows ?? []
+      ).map(
+        (row) =>
+          row.member_id
+      )
+    );
+
+  const participants =
+    houseMembers.filter(
+      (member) =>
+        runMemberIds.has(
+          member.id
+        )
+    );
+
+  const {
+    data: item,
+  } = await supabase
+    .from("grocery_items")
+    .select(
+      `
+      id,
+      name,
+      quantity,
+      amount
+      `
+    )
+    .eq("id", itemId)
+    .eq(
+      "grocery_run_id",
+      runId
+    )
+    .maybeSingle();
+
+  if (!item) {
+    redirect(
+      `/house/${id}/groceries/${runId}`
+    );
+  }
+
+  const {
+    data: assignmentRows,
+  } = await supabase
+    .from(
+      "grocery_item_members"
+    )
+    .select("member_id")
+    .eq(
+      "grocery_item_id",
+      itemId
+    );
+
+  const selectedIds =
+    (
+      assignmentRows ?? []
+    ).map(
+      (row) =>
+        row.member_id
+    );
+
+  const action =
+    updateGroceryItem.bind(
+      null,
+      id,
+      runId,
+      itemId
+    );
+
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-5 pb-8 pt-7 text-[var(--text-primary)]">
+      <div className="mx-auto max-w-md pb-12">
+        <Link
+          href={`/house/${id}/groceries/${runId}`}
+          className="inline-flex items-center gap-1 text-sm text-[var(--text-muted)]"
+        >
+          ← Grocery run
+        </Link>
+
+        <header className="mt-5">
+          <p className="text-[12px] font-medium text-[var(--text-muted)]">
+            {run.title}
+          </p>
+
+          <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.035em]">
+            Edit item
+          </h1>
+        </header>
+
+        {query.error && (
+          <div className="mt-5 rounded-[16px] border border-[var(--danger)]/25 bg-[var(--danger-soft)] px-4 py-3.5">
+            <p className="text-sm text-[var(--danger)]">
+              {query.error}
+            </p>
+          </div>
+        )}
+
+        <form
+          action={action}
+          className="mt-6 space-y-5"
+        >
+          <section className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <label
+              htmlFor="name"
+              className="text-xs font-medium text-[var(--text-muted)]"
+            >
+              Item name
+            </label>
+
+            <input
+              id="name"
+              name="name"
+              type="text"
+              required
+              maxLength={160}
+              defaultValue={
+                item.name
+              }
+              className="mt-2 w-full rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-3 text-sm outline-none focus:border-[var(--accent)]"
+            />
+
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="quantity"
+                  className="text-xs font-medium text-[var(--text-muted)]"
+                >
+                  Quantity
+                </label>
+
+                <input
+                  id="quantity"
+                  name="quantity"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                  defaultValue={
+                    Number(
+                      item.quantity
+                    )
+                  }
+                  className="mt-2 w-full rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-3 text-sm outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="amount"
+                  className="text-xs font-medium text-[var(--text-muted)]"
+                >
+                  Line total (RM)
+                </label>
+
+                <input
+                  id="amount"
+                  name="amount"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  defaultValue={
+                    Number(
+                      item.amount
+                    ).toFixed(2)
+                  }
+                  className="mt-2 w-full rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-3 text-sm outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+            </div>
+          </section>
+
+          <section>
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+              Who shares this item?
+            </h2>
+
+            <div className="mt-3">
+              <GroceryMemberSelector
+                members={
+                  participants
+                }
+                defaultSelectedIds={
+                  selectedIds
+                }
+                currentMemberId={
+                  currentMember.id
+                }
+              />
+            </div>
+          </section>
+
+          <button
+            type="submit"
+            className="w-full rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10]"
+          >
+            Save item
+          </button>
+        </form>
+      </div>
+    </main>
+  );
+}

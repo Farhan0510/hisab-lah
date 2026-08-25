@@ -84,6 +84,27 @@ export default async function EditRecurringBillPage({
     membersData ?? [];
 
   // =========================================
+  // CUSTOM CATEGORIES
+  // =========================================
+
+  const {
+    data: customCategoriesData,
+  } = await supabase
+    .from("house_categories")
+    .select(
+      `
+      id,
+      name,
+      emoji
+      `
+    )
+    .eq("house_id", id)
+    .order("name");
+
+  const customCategories =
+    customCategoriesData ?? [];
+
+  // =========================================
   // BILL
   // =========================================
 
@@ -212,6 +233,9 @@ export default async function EditRecurringBillPage({
           houseId={id}
           billId={billId}
           members={members}
+          customCategories={
+            customCategories
+          }
           bill={{
             title:
               bill.title,

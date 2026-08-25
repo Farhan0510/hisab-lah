@@ -22,29 +22,71 @@ type CustomCategory = {
 
 type Split = {
   member_id: string;
-  amount_owed: number | string;
+  amount_owed:
+    | number
+    | string;
 };
 
 type Expense = {
   id: string;
   title: string;
   category: string;
-  amount: number | string;
+  amount:
+    | number
+    | string;
   paid_by: string;
   expense_date: string;
   notes: string | null;
   receipt_url: string | null;
+  is_itemized: boolean;
+};
+
+type InitialItem = {
+  id: string;
+  name: string;
+  quantity:
+    | number
+    | string;
+  total_amount:
+    | number
+    | string;
+  sort_order: number;
+  memberIds: string[];
+};
+
+type EditableItem = {
+  key: string;
+  name: string;
+  quantity: string;
+  totalAmount: string;
+  memberIds: string[];
 };
 
 const initialState = {
   error: null as string | null,
 };
 
+function initials(
+  name: string
+) {
+  return String(name)
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(
+      (part) =>
+        part[0]
+    )
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
 export default function EditExpenseForm({
   houseId,
   expense,
   members,
   splits,
+  initialItems,
   customCategories,
   receiptSignedUrl,
 }: {
@@ -52,22 +94,33 @@ export default function EditExpenseForm({
   expense: Expense;
   members: Member[];
   splits: Split[];
-  customCategories: CustomCategory[];
-  receiptSignedUrl: string | null;
+  initialItems: InitialItem[];
+  customCategories:
+    CustomCategory[];
+  receiptSignedUrl:
+    string | null;
 }) {
+  const isItemized =
+    Boolean(
+      expense.is_itemized
+    );
+
   const initialSelected =
     splits.map(
-      (split) => split.member_id
+      (split) =>
+        split.member_id
     );
 
   const initialSplitValues =
     Object.fromEntries(
-      splits.map((split) => [
-        split.member_id,
-        Number(
-          split.amount_owed
-        ).toFixed(2),
-      ])
+      splits.map(
+        (split) => [
+          split.member_id,
+          Number(
+            split.amount_owed
+          ).toFixed(2),
+        ]
+      )
     );
 
   const [
@@ -77,6 +130,11 @@ export default function EditExpenseForm({
     initialSelected
   );
 
+  const [paidBy, setPaidBy] =
+    useState(
+      expense.paid_by
+    );
+
   const [amount, setAmount] =
     useState(
       Number(
@@ -84,12 +142,36 @@ export default function EditExpenseForm({
       ).toFixed(2)
     );
 
+  const [items, setItems] =
+    useState<EditableItem[]>(
+      initialItems.map(
+        (item) => ({
+          key:
+            item.id,
+          name:
+            item.name,
+          quantity:
+            String(
+              Number(
+                item.quantity
+              )
+            ),
+          totalAmount:
+            Number(
+              item.total_amount
+            ).toFixed(2),
+          memberIds:
+            item.memberIds,
+        })
+      )
+    );
+
   const [
     receiptInfo,
     setReceiptInfo,
-  ] = useState<string | null>(
-    null
-  );
+  ] = useState<
+    string | null
+  >(null);
 
   const [
     compressingReceipt,
@@ -101,7 +183,9 @@ export default function EditExpenseForm({
     setSplitValues,
   ] = useState<
     Record<string, string>
-  >(initialSplitValues);
+  >(
+    initialSplitValues
+  );
 
   const boundAction =
     updateExpense.bind(
@@ -119,6 +203,65 @@ export default function EditExpenseForm({
     initialState
   );
 
+  const itemTotal =
+    items.reduce(
+      (
+        sum,
+        item
+      ) =>
+        sum +
+        (Number(
+          item.totalAmount
+        ) || 0),
+      0
+    );
+
+  const itemizedPayload =
+    JSON.stringify(
+      items.map(
+        (item) => ({
+          name:
+            item.name,
+          quantity:
+            Number(
+              item.quantity
+            ),
+          totalAmount:
+            Number(
+              item.totalAmount
+            ),
+          memberIds:
+            item.memberIds,
+        })
+      )
+    );
+
+  const itemizedValid =
+    items.length > 0 &&
+    items.every(
+      (item) =>
+        item.name.trim()
+          .length > 0 &&
+        Number.isFinite(
+          Number(
+            item.quantity
+          )
+        ) &&
+        Number(
+          item.quantity
+        ) > 0 &&
+        Number.isFinite(
+          Number(
+            item.totalAmount
+          )
+        ) &&
+        Number(
+          item.totalAmount
+        ) >= 0 &&
+        item.memberIds
+          .length > 0
+    ) &&
+    itemTotal > 0;
 
   async function compressReceipt(
     file: File
@@ -129,7 +272,6 @@ export default function EditExpenseForm({
       "image/webp",
     ];
 
-    // Leave HEIC/HEIF and unknown formats untouched.
     if (
       !supportedTypes.includes(
         file.type
@@ -139,7 +281,9 @@ export default function EditExpenseForm({
     }
 
     const imageUrl =
-      URL.createObjectURL(file);
+      URL.createObjectURL(
+        file
+      );
 
     try {
       const image =
@@ -150,8 +294,8 @@ export default function EditExpenseForm({
           resolve,
           reject
         ) => {
-          image.onload = () =>
-            resolve();
+          image.onload =
+            () => resolve();
 
           image.onerror =
             () =>
@@ -177,25 +321,29 @@ export default function EditExpenseForm({
 
       if (
         width >
-        maxDimension ||
+          maxDimension ||
         height >
-        maxDimension
+          maxDimension
       ) {
         const scale =
           Math.min(
             maxDimension /
-            width,
+              width,
             maxDimension /
-            height
+              height
           );
 
-        width = Math.round(
-          width * scale
-        );
+        width =
+          Math.round(
+            width *
+              scale
+          );
 
-        height = Math.round(
-          height * scale
-        );
+        height =
+          Math.round(
+            height *
+              scale
+          );
       }
 
       const canvas =
@@ -203,8 +351,11 @@ export default function EditExpenseForm({
           "canvas"
         );
 
-      canvas.width = width;
-      canvas.height = height;
+      canvas.width =
+        width;
+
+      canvas.height =
+        height;
 
       const context =
         canvas.getContext(
@@ -236,20 +387,20 @@ export default function EditExpenseForm({
       const blob =
         await new Promise<
           Blob | null
-        >((resolve) => {
-          canvas.toBlob(
-            resolve,
-            "image/jpeg",
-            0.82
-          );
-        });
-
-      if (!blob) {
-        return file;
-      }
+        >(
+          (resolve) => {
+            canvas.toBlob(
+              resolve,
+              "image/jpeg",
+              0.82
+            );
+          }
+        );
 
       if (
-        blob.size >= file.size
+        !blob ||
+        blob.size >=
+          file.size
       ) {
         return file;
       }
@@ -258,7 +409,8 @@ export default function EditExpenseForm({
         file.name.replace(
           /\.[^.]+$/,
           ""
-        ) || "receipt";
+        ) ||
+        "receipt";
 
       return new File(
         [blob],
@@ -278,7 +430,8 @@ export default function EditExpenseForm({
   }
 
   async function handleReceiptChange(
-    event: React.ChangeEvent<HTMLInputElement>
+    event:
+      React.ChangeEvent<HTMLInputElement>
   ) {
     const input =
       event.currentTarget;
@@ -287,7 +440,9 @@ export default function EditExpenseForm({
       input.files?.[0];
 
     if (!file) {
-      setReceiptInfo(null);
+      setReceiptInfo(
+        null
+      );
       return;
     }
 
@@ -309,7 +464,8 @@ export default function EditExpenseForm({
         "This image is over 25 MB. Choose a smaller photo."
       );
 
-      input.value = "";
+      input.value =
+        "";
       return;
     }
 
@@ -335,7 +491,8 @@ export default function EditExpenseForm({
           "Receipt is still over 10 MB after compression. Choose a smaller image."
         );
 
-        input.value = "";
+        input.value =
+          "";
         return;
       }
 
@@ -349,17 +506,19 @@ export default function EditExpenseForm({
       input.files =
         dataTransfer.files;
 
-      const originalMB = (
-        file.size /
-        1024 /
-        1024
-      ).toFixed(2);
+      const originalMB =
+        (
+          file.size /
+          1024 /
+          1024
+        ).toFixed(2);
 
-      const finalMB = (
-        compressedFile.size /
-        1024 /
-        1024
-      ).toFixed(2);
+      const finalMB =
+        (
+          compressedFile.size /
+          1024 /
+          1024
+        ).toFixed(2);
 
       if (
         compressedFile.size <
@@ -388,23 +547,19 @@ export default function EditExpenseForm({
     memberId: string
   ) {
     setSelectedMembers(
-      (current) => {
-        if (
-          current.includes(
-            memberId
-          )
-        ) {
-          return current.filter(
-            (id) =>
-              id !== memberId
-          );
-        }
-
-        return [
-          ...current,
-          memberId,
-        ];
-      }
+      (current) =>
+        current.includes(
+          memberId
+        )
+          ? current.filter(
+              (id) =>
+                id !==
+                memberId
+            )
+          : [
+              ...current,
+              memberId,
+            ]
     );
   }
 
@@ -415,8 +570,128 @@ export default function EditExpenseForm({
     setSplitValues(
       (current) => ({
         ...current,
-        [memberId]: value,
+        [memberId]:
+          value,
       })
+    );
+  }
+
+  function addItem() {
+    setItems(
+      (current) => [
+        ...current,
+        {
+          key:
+            crypto.randomUUID(),
+          name: "",
+          quantity: "1",
+          totalAmount: "",
+          memberIds:
+            members.map(
+              (member) =>
+                member.id
+            ),
+        },
+      ]
+    );
+  }
+
+  function removeItem(
+    key: string
+  ) {
+    setItems(
+      (current) =>
+        current.filter(
+          (item) =>
+            item.key !== key
+        )
+    );
+  }
+
+  function updateItem(
+    key: string,
+    patch:
+      Partial<EditableItem>
+  ) {
+    setItems(
+      (current) =>
+        current.map(
+          (item) =>
+            item.key ===
+            key
+              ? {
+                  ...item,
+                  ...patch,
+                }
+              : item
+        )
+    );
+  }
+
+  function toggleItemMember(
+    key: string,
+    memberId: string
+  ) {
+    setItems(
+      (current) =>
+        current.map(
+          (item) => {
+            if (
+              item.key !==
+              key
+            ) {
+              return item;
+            }
+
+            const memberIds =
+              item.memberIds.includes(
+                memberId
+              )
+                ? item.memberIds.filter(
+                    (id) =>
+                      id !==
+                      memberId
+                  )
+                : [
+                    ...item.memberIds,
+                    memberId,
+                  ];
+
+            return {
+              ...item,
+              memberIds,
+            };
+          }
+        )
+    );
+  }
+
+  function assignItemEveryone(
+    key: string
+  ) {
+    updateItem(
+      key,
+      {
+        memberIds:
+          members.map(
+            (member) =>
+              member.id
+          ),
+      }
+    );
+  }
+
+  function assignItemPayer(
+    key: string
+  ) {
+    updateItem(
+      key,
+      {
+        memberIds:
+          paidBy
+            ? [paidBy]
+            : [],
+      }
     );
   }
 
@@ -444,32 +719,66 @@ export default function EditExpenseForm({
         sum +
         (Number(
           splitValues[
-          member.id
+            member.id
           ]
         ) || 0),
       0
     );
 
   const target =
-    Number(amount) || 0;
+    Number(
+      amount
+    ) || 0;
 
   const splitValid =
     Math.abs(
       assignedTotal -
-      target
+        target
     ) < 0.001;
 
   return (
     <form
-      action={formAction}
+      action={
+        formAction
+      }
       className="mt-7 space-y-5"
     >
-      {/* ERROR */}
+      <input
+        type="hidden"
+        name="isItemized"
+        value={
+          isItemized
+            ? "true"
+            : "false"
+        }
+      />
+
+      {isItemized && (
+        <input
+          type="hidden"
+          name="itemizedData"
+          value={
+            itemizedPayload
+          }
+        />
+      )}
 
       {state.error && (
         <div className="rounded-[14px] bg-[var(--danger-soft)] px-4 py-3">
           <p className="text-xs font-medium text-[var(--danger)]">
             {state.error}
+          </p>
+        </div>
+      )}
+
+      {isItemized && (
+        <div className="rounded-[14px] border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-4 py-3">
+          <p className="text-xs font-semibold text-[var(--accent)]">
+            Editing itemized expense
+          </p>
+
+          <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+            Change individual items or roommate assignments. The final roommate split will be recalculated automatically.
           </p>
         </div>
       )}
@@ -482,8 +791,6 @@ export default function EditExpenseForm({
         </p>
 
         <div className="space-y-4">
-          {/* TITLE */}
-
           <div>
             <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
               What was it for?
@@ -495,12 +802,12 @@ export default function EditExpenseForm({
                 expense.title
               }
               required
-              maxLength={100}
+              maxLength={
+                100
+              }
               className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
             />
           </div>
-
-          {/* AMOUNT */}
 
           <div>
             <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
@@ -514,22 +821,47 @@ export default function EditExpenseForm({
 
               <input
                 name="amount"
-                value={amount}
-                onChange={(e) =>
-                  setAmount(
-                    e.target.value
-                  )
+                value={
+                  isItemized
+                    ? itemTotal.toFixed(
+                        2
+                      )
+                    : amount
+                }
+                onChange={
+                  (event) => {
+                    if (
+                      !isItemized
+                    ) {
+                      setAmount(
+                        event
+                          .target
+                          .value
+                      );
+                    }
+                  }
+                }
+                readOnly={
+                  isItemized
                 }
                 type="number"
                 step="0.01"
                 min="0.01"
                 required
-                className="w-full bg-transparent px-4 py-3 text-sm text-[var(--text-primary)] outline-none"
+                className={`w-full bg-transparent px-4 py-3 text-sm text-[var(--text-primary)] outline-none ${
+                  isItemized
+                    ? "cursor-not-allowed text-[var(--text-secondary)]"
+                    : ""
+                }`}
               />
             </div>
-          </div>
 
-          {/* CATEGORY */}
+            {isItemized && (
+              <p className="mt-2 text-xs text-[var(--text-muted)]">
+                Calculated automatically from the item totals.
+              </p>
+            )}
+          </div>
 
           <div>
             <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
@@ -546,59 +878,59 @@ export default function EditExpenseForm({
               <option value="rent">
                 🏠 Rent
               </option>
-
               <option value="electricity">
                 ⚡ Electricity
               </option>
-
               <option value="water">
                 💧 Water
               </option>
-
               <option value="wifi">
                 📶 Wi-Fi
               </option>
-
               <option value="food">
                 🍔 Food
               </option>
-
               <option value="groceries">
                 🛒 Groceries
               </option>
-
               <option value="transport">
                 🚗 Transport
               </option>
-
               <option value="household">
                 🧹 Household
               </option>
-
               <option value="other">
                 📦 Other
               </option>
-              {customCategories.length > 0 && (
-  <optgroup label="Custom categories">
-    {customCategories.map(
-      (customCategory) => (
-        <option
-          key={customCategory.id}
-          value={customCategory.name
-            .trim()
-            .toLowerCase()}
-        >
-          {customCategory.emoji}{" "}
-          {customCategory.name}
-        </option>
-      )
-    )}
-  </optgroup>
-)}
+
+              {customCategories.length >
+                0 && (
+                <optgroup label="Custom categories">
+                  {customCategories.map(
+                    (
+                      customCategory
+                    ) => (
+                      <option
+                        key={
+                          customCategory.id
+                        }
+                        value={customCategory.name
+                          .trim()
+                          .toLowerCase()}
+                      >
+                        {
+                          customCategory.emoji
+                        }{" "}
+                        {
+                          customCategory.name
+                        }
+                      </option>
+                    )
+                  )}
+                </optgroup>
+              )}
             </select>
           </div>
-
-          {/* DATE */}
 
           <div>
             <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
@@ -627,8 +959,15 @@ export default function EditExpenseForm({
 
         <select
           name="paidBy"
-          defaultValue={
-            expense.paid_by
+          value={
+            paidBy
+          }
+          onChange={
+            (event) =>
+              setPaidBy(
+                event.target
+                  .value
+              )
           }
           required
           className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
@@ -652,208 +991,499 @@ export default function EditExpenseForm({
         </select>
       </section>
 
-      {/* PARTICIPANTS */}
+      {/* ITEMIZED EDITOR */}
 
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
-              Who was involved?
-            </p>
+      {isItemized ? (
+        <section>
+          <div className="mb-3 flex items-end justify-between gap-4">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+                Items
+              </p>
 
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Existing expenses are edited using exact RM amounts.
-            </p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                Each item can belong to one or more roommates.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={
+                addItem
+              }
+              className="shrink-0 rounded-[12px] border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3 py-2 text-xs font-semibold text-[var(--accent)]"
+            >
+              + Add item
+            </button>
           </div>
 
-          <span className="shrink-0 text-xs text-[var(--text-muted)]">
-            {
-              selectedMembers.length
-            }{" "}
-            selected
-          </span>
-        </div>
-
-        <div className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
-          {members.map(
-            (
-              member,
-              index
-            ) => {
-              const selected =
-                selectedMembers.includes(
-                  member.id
-                );
-
-              const initials =
-                String(
-                  member.display_name
-                )
-                  .split(/\s+/)
-                  .filter(Boolean)
-                  .map(
-                    (
-                      part: string
-                    ) =>
-                      part[0]
-                  )
-                  .join("")
-                  .slice(
-                    0,
-                    2
-                  )
-                  .toUpperCase();
-
-              return (
-                <label
+          <div className="space-y-3">
+            {items.map(
+              (
+                item,
+                itemIndex
+              ) => (
+                <div
                   key={
-                    member.id
+                    item.key
                   }
-                  className={`flex cursor-pointer items-center gap-3 px-4 py-4 transition ${index > 0
-                    ? "border-t border-[var(--border)]"
-                    : ""
-                    } ${selected
-                      ? "bg-[var(--accent-soft)]"
-                      : ""
-                    }`}
+                  className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4"
                 >
-                  <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold ${selected
-                      ? "border-[var(--accent)]/40 text-[var(--accent)]"
-                      : "border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text-secondary)]"
-                      }`}
-                  >
-                    {
-                      initials
-                    }
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-semibold">
+                      Item{" "}
+                      {
+                        itemIndex +
+                        1
+                      }
+                    </p>
+
+                    {items.length >
+                      1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          removeItem(
+                            item.key
+                          )
+                        }
+                        className="text-xs font-medium text-[var(--danger)]"
+                      >
+                        Remove
+                      </button>
+                    )}
                   </div>
 
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                    {
-                      member.display_name
-                    }
-                  </span>
+                  <div className="mt-4 space-y-3">
+                    <div>
+                      <label className="mb-1.5 block text-xs text-[var(--text-muted)]">
+                        Item name
+                      </label>
 
-                  <input
-                    type="checkbox"
-                    name="participants"
-                    value={
-                      member.id
-                    }
-                    checked={
-                      selected
-                    }
-                    onChange={() =>
-                      toggleMember(
-                        member.id
-                      )
-                    }
-                    className="h-5 w-5 accent-[var(--accent)]"
-                  />
-                </label>
-              );
-            }
-          )}
-        </div>
-      </section>
+                      <input
+                        value={
+                          item.name
+                        }
+                        onChange={
+                          (
+                            event
+                          ) =>
+                            updateItem(
+                              item.key,
+                              {
+                                name:
+                                  event
+                                    .target
+                                    .value,
+                              }
+                            )
+                        }
+                        maxLength={
+                          120
+                        }
+                        placeholder="Milk"
+                        className="w-full rounded-[12px] border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-[var(--accent)]"
+                      />
+                    </div>
 
-      {/* SPLIT AMOUNTS */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs text-[var(--text-muted)]">
+                          Quantity
+                        </label>
 
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
-            Split amounts
-          </p>
+                        <input
+                          value={
+                            item.quantity
+                          }
+                          onChange={
+                            (
+                              event
+                            ) =>
+                              updateItem(
+                                item.key,
+                                {
+                                  quantity:
+                                    event
+                                      .target
+                                      .value,
+                                }
+                              )
+                          }
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          className="w-full rounded-[12px] border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm outline-none focus:border-[var(--accent)]"
+                        />
+                      </div>
 
-          <span className="text-xs text-[var(--text-muted)]">
-            Exact RM
-          </span>
-        </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs text-[var(--text-muted)]">
+                          Item total
+                        </label>
 
-        <div className="space-y-2">
-          {selectedMemberObjects.map(
-            (member) => (
-              <div
-                key={
-                  member.id
-                }
-                className="flex items-center gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-3.5"
-              >
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                  {
-                    member.display_name
-                  }
-                </span>
+                        <div className="flex overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--background)]">
+                          <span className="flex items-center border-r border-[var(--border)] px-2.5 text-xs text-[var(--text-muted)]">
+                            RM
+                          </span>
 
-                <span className="text-xs text-[var(--text-muted)]">
-                  RM
-                </span>
+                          <input
+                            value={
+                              item.totalAmount
+                            }
+                            onChange={
+                              (
+                                event
+                              ) =>
+                                updateItem(
+                                  item.key,
+                                  {
+                                    totalAmount:
+                                      event
+                                        .target
+                                        .value,
+                                  }
+                                )
+                            }
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            className="w-full bg-transparent px-3 py-2.5 text-sm outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
 
-                <input
-                  name={`split_${member.id}`}
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={
-                    splitValues[
-                    member.id
-                    ] || ""
-                  }
-                  onChange={(e) =>
-                    updateSplit(
-                      member.id,
-                      e.target.value
-                    )
-                  }
-                  className="w-20 rounded-[11px] border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-right text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
-                />
-              </div>
-            )
-          )}
-        </div>
+                    <div>
+                      <div className="mb-2 flex items-center justify-between gap-3">
+                        <p className="text-xs font-medium text-[var(--text-muted)]">
+                          Who shares this item?
+                        </p>
 
-        {/* SPLIT SUMMARY */}
+                        <span className="text-[10px] text-[var(--text-muted)]">
+                          {
+                            item.memberIds.length
+                          }{" "}
+                          selected
+                        </span>
+                      </div>
 
-        <div
-          className={`mt-2 rounded-[14px] border px-4 py-3 ${splitValid
-            ? "border-[var(--accent)]/30 bg-[var(--accent-soft)]"
-            : "border-[var(--warning)]/25 bg-[var(--warning-soft)]"
-            }`}
-        >
-          <div className="flex items-center justify-between gap-4">
-            <span
-              className={`text-xs ${splitValid
-                ? "text-[var(--accent)]"
-                : "text-[var(--warning)]"
-                }`}
-            >
-              Assigned
-            </span>
+                      <div className="mb-2 grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            assignItemEveryone(
+                              item.key
+                            )
+                          }
+                          className="rounded-[10px] border border-[var(--border)] bg-[var(--background)] px-2 py-2 text-[11px] font-medium"
+                        >
+                          Everyone
+                        </button>
 
-            <span
-              className={`text-sm font-semibold ${splitValid
-                ? "text-[var(--accent)]"
-                : "text-[var(--warning)]"
-                }`}
-            >
-              RM{" "}
-              {assignedTotal.toFixed(
-                2
-              )}
-            </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            assignItemPayer(
+                              item.key
+                            )
+                          }
+                          className="rounded-[10px] border border-[var(--border)] bg-[var(--background)] px-2 py-2 text-[11px] font-medium"
+                        >
+                          Only payer
+                        </button>
+                      </div>
+
+                      <div className="overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--background)]">
+                        {members.map(
+                          (
+                            member,
+                            memberIndex
+                          ) => {
+                            const selected =
+                              item.memberIds.includes(
+                                member.id
+                              );
+
+                            return (
+                              <label
+                                key={
+                                  member.id
+                                }
+                                className={`flex cursor-pointer items-center gap-3 px-3 py-3 ${
+                                  memberIndex >
+                                  0
+                                    ? "border-t border-[var(--border)]"
+                                    : ""
+                                } ${
+                                  selected
+                                    ? "bg-[var(--accent-soft)]"
+                                    : ""
+                                }`}
+                              >
+                                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[9px] font-semibold">
+                                  {initials(
+                                    member.display_name
+                                  )}
+                                </div>
+
+                                <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                                  {
+                                    member.display_name
+                                  }
+                                </span>
+
+                                <input
+                                  type="checkbox"
+                                  checked={
+                                    selected
+                                  }
+                                  onChange={() =>
+                                    toggleItemMember(
+                                      item.key,
+                                      member.id
+                                    )
+                                  }
+                                  className="h-4 w-4 accent-[var(--accent)]"
+                                />
+                              </label>
+                            );
+                          }
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )
+            )}
           </div>
 
-          {!splitValid &&
-            target > 0 && (
-              <p className="mt-2 text-xs text-[var(--warning)]">
-                Must equal RM{" "}
-                {target.toFixed(
+          <div
+            className={`mt-3 rounded-[14px] border px-4 py-3 ${
+              itemizedValid
+                ? "border-[var(--accent)]/30 bg-[var(--accent-soft)]"
+                : "border-[var(--warning)]/25 bg-[var(--warning-soft)]"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span
+                className={`text-xs ${
+                  itemizedValid
+                    ? "text-[var(--accent)]"
+                    : "text-[var(--warning)]"
+                }`}
+              >
+                Item total
+              </span>
+
+              <span
+                className={`text-sm font-semibold ${
+                  itemizedValid
+                    ? "text-[var(--accent)]"
+                    : "text-[var(--warning)]"
+                }`}
+              >
+                RM{" "}
+                {itemTotal.toFixed(
                   2
                 )}
+              </span>
+            </div>
+
+            {!itemizedValid && (
+              <p className="mt-2 text-xs text-[var(--warning)]">
+                Every item needs a name, valid quantity, amount and at least one roommate.
               </p>
             )}
-        </div>
-      </section>
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* NORMAL PARTICIPANTS */}
+
+          <section>
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+                  Who was involved?
+                </p>
+
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  Existing normal expenses are edited using exact RM amounts.
+                </p>
+              </div>
+
+              <span className="shrink-0 text-xs text-[var(--text-muted)]">
+                {
+                  selectedMembers.length
+                }{" "}
+                selected
+              </span>
+            </div>
+
+            <div className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+              {members.map(
+                (
+                  member,
+                  index
+                ) => {
+                  const selected =
+                    selectedMembers.includes(
+                      member.id
+                    );
+
+                  return (
+                    <label
+                      key={
+                        member.id
+                      }
+                      className={`flex cursor-pointer items-center gap-3 px-4 py-4 transition ${
+                        index > 0
+                          ? "border-t border-[var(--border)]"
+                          : ""
+                      } ${
+                        selected
+                          ? "bg-[var(--accent-soft)]"
+                          : ""
+                      }`}
+                    >
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[11px] font-semibold">
+                        {initials(
+                          member.display_name
+                        )}
+                      </div>
+
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                        {
+                          member.display_name
+                        }
+                      </span>
+
+                      <input
+                        type="checkbox"
+                        name="participants"
+                        value={
+                          member.id
+                        }
+                        checked={
+                          selected
+                        }
+                        onChange={() =>
+                          toggleMember(
+                            member.id
+                          )
+                        }
+                        className="h-5 w-5 accent-[var(--accent)]"
+                      />
+                    </label>
+                  );
+                }
+              )}
+            </div>
+          </section>
+
+          <section>
+            <div className="mb-3 flex items-center justify-between">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+                Split amounts
+              </p>
+
+              <span className="text-xs text-[var(--text-muted)]">
+                Exact RM
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {selectedMemberObjects.map(
+                (member) => (
+                  <div
+                    key={
+                      member.id
+                    }
+                    className="flex items-center gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-3.5"
+                  >
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                      {
+                        member.display_name
+                      }
+                    </span>
+
+                    <span className="text-xs text-[var(--text-muted)]">
+                      RM
+                    </span>
+
+                    <input
+                      name={`split_${member.id}`}
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={
+                        splitValues[
+                          member.id
+                        ] || ""
+                      }
+                      onChange={
+                        (event) =>
+                          updateSplit(
+                            member.id,
+                            event
+                              .target
+                              .value
+                          )
+                      }
+                      className="w-20 rounded-[11px] border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-right text-sm outline-none focus:border-[var(--accent)]"
+                    />
+                  </div>
+                )
+              )}
+            </div>
+
+            <div
+              className={`mt-2 rounded-[14px] border px-4 py-3 ${
+                splitValid
+                  ? "border-[var(--accent)]/30 bg-[var(--accent-soft)]"
+                  : "border-[var(--warning)]/25 bg-[var(--warning-soft)]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-4">
+                <span
+                  className={`text-xs ${
+                    splitValid
+                      ? "text-[var(--accent)]"
+                      : "text-[var(--warning)]"
+                  }`}
+                >
+                  Assigned
+                </span>
+
+                <span
+                  className={`text-sm font-semibold ${
+                    splitValid
+                      ? "text-[var(--accent)]"
+                      : "text-[var(--warning)]"
+                  }`}
+                >
+                  RM{" "}
+                  {assignedTotal.toFixed(
+                    2
+                  )}
+                </span>
+              </div>
+
+              {!splitValid &&
+                target >
+                  0 && (
+                  <p className="mt-2 text-xs text-[var(--warning)]">
+                    Must equal RM{" "}
+                    {target.toFixed(
+                      2
+                    )}
+                  </p>
+                )}
+            </div>
+          </section>
+        </>
+      )}
 
       {/* RECEIPT */}
 
@@ -863,11 +1493,8 @@ export default function EditExpenseForm({
         </p>
 
         {expense.receipt_url &&
-          receiptSignedUrl ? (
+        receiptSignedUrl ? (
           <div className="mt-3 space-y-3">
-
-            {/* CURRENT */}
-
             <a
               href={
                 receiptSignedUrl
@@ -891,8 +1518,6 @@ export default function EditExpenseForm({
               </p>
             </a>
 
-            {/* REPLACE */}
-
             <div>
               <p className="mb-2 text-xs text-[var(--text-muted)]">
                 Replace receipt
@@ -913,8 +1538,6 @@ export default function EditExpenseForm({
                 />
               </div>
             </div>
-
-            {/* REMOVE */}
 
             <label className="flex cursor-pointer items-center gap-3 rounded-[14px] border border-[var(--danger)]/25 bg-[var(--danger-soft)] px-4 py-3">
               <input
@@ -960,12 +1583,13 @@ export default function EditExpenseForm({
 
         {receiptInfo && (
           <p
-            className={`mt-3 text-xs leading-5 ${receiptInfo.includes(
-              "over"
-            )
+            className={`mt-3 text-xs leading-5 ${
+              receiptInfo.includes(
+                "over"
+              )
                 ? "text-[var(--danger)]"
                 : "text-[var(--text-muted)]"
-              }`}
+            }`}
           >
             {receiptInfo}
           </p>
@@ -982,16 +1606,17 @@ export default function EditExpenseForm({
         <textarea
           name="notes"
           rows={3}
-          maxLength={500}
+          maxLength={
+            500
+          }
           defaultValue={
-            expense.notes || ""
+            expense.notes ||
+            ""
           }
           placeholder="Optional"
           className="mt-2 w-full resize-none rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
         />
       </section>
-
-      {/* ACTIONS */}
 
       <div className="grid grid-cols-2 gap-2">
         <Link
@@ -1006,17 +1631,19 @@ export default function EditExpenseForm({
           disabled={
             pending ||
             compressingReceipt ||
-            selectedMembers.length ===
-            0 ||
-            !splitValid
+            (isItemized
+              ? !itemizedValid
+              : selectedMembers.length ===
+                  0 ||
+                !splitValid)
           }
           className="rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[var(--surface-raised)] disabled:text-[var(--text-muted)]"
         >
           {compressingReceipt
             ? "Preparing..."
             : pending
-              ? "Saving..."
-              : "Save changes"}
+            ? "Saving..."
+            : "Save changes"}
         </button>
       </div>
     </form>

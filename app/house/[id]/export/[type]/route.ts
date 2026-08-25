@@ -391,6 +391,333 @@ export async function GET(
   }
 
   // =========================================
+  // EXPENSE ITEMS
+  // =========================================
+
+  else if (
+    type === "expense-items"
+  ) {
+    const {
+      data: expensesData,
+      error: expensesError,
+    } = await supabase
+      .from("expenses")
+      .select("id, title")
+      .eq("house_id", houseId);
+
+    if (expensesError) {
+      return NextResponse.json(
+        {
+          error:
+            "Could not load expenses.",
+        },
+        {
+          status: 500,
+        }
+      );
+    }
+
+    const expenses =
+      expensesData ?? [];
+
+    const expenseIds =
+      expenses.map(
+        (expense) =>
+          expense.id
+      );
+
+    let items: {
+      id: string;
+      expense_id: string;
+      name: string;
+      quantity: number;
+      total_amount: number;
+      sort_order: number;
+      created_at: string;
+    }[] = [];
+
+    if (expenseIds.length > 0) {
+      const {
+        data,
+        error,
+      } = await supabase
+        .from("expense_items")
+        .select(
+          `
+          id,
+          expense_id,
+          name,
+          quantity,
+          total_amount,
+          sort_order,
+          created_at
+          `
+        )
+        .in(
+          "expense_id",
+          expenseIds
+        )
+        .order("sort_order");
+
+      if (error) {
+        return NextResponse.json(
+          {
+            error:
+              "Could not load expense items.",
+          },
+          {
+            status: 500,
+          }
+        );
+      }
+
+      items = data ?? [];
+    }
+
+    const titleMap =
+      new Map(
+        expenses.map(
+          (expense) => [
+            expense.id,
+            expense.title,
+          ]
+        )
+      );
+
+    csv = makeCsv(
+      [
+        "Item ID",
+        "Expense ID",
+        "Expense",
+        "Item Name",
+        "Quantity",
+        "Item Total (RM)",
+        "Sort Order",
+        "Created At",
+      ],
+      items.map(
+        (item) => [
+          item.id,
+          item.expense_id,
+
+          titleMap.get(
+            item.expense_id
+          ) || "Unknown",
+
+          item.name,
+          item.quantity,
+
+          Number(
+            item.total_amount
+          ).toFixed(2),
+
+          item.sort_order,
+          item.created_at,
+        ]
+      )
+    );
+
+    fileSuffix =
+      "expense-items";
+  }
+
+  // =========================================
+  // EXPENSE ITEM SPLITS
+  // =========================================
+
+  else if (
+    type === "expense-item-splits"
+  ) {
+    const {
+      data: expensesData,
+      error: expensesError,
+    } = await supabase
+      .from("expenses")
+      .select("id, title")
+      .eq("house_id", houseId);
+
+    if (expensesError) {
+      return NextResponse.json(
+        {
+          error:
+            "Could not load expenses.",
+        },
+        {
+          status: 500,
+        }
+      );
+    }
+
+    const expenses =
+      expensesData ?? [];
+
+    const expenseIds =
+      expenses.map(
+        (expense) =>
+          expense.id
+      );
+
+    let items: {
+      id: string;
+      expense_id: string;
+      name: string;
+    }[] = [];
+
+    if (expenseIds.length > 0) {
+      const {
+        data,
+        error,
+      } = await supabase
+        .from("expense_items")
+        .select(
+          `
+          id,
+          expense_id,
+          name
+          `
+        )
+        .in(
+          "expense_id",
+          expenseIds
+        );
+
+      if (error) {
+        return NextResponse.json(
+          {
+            error:
+              "Could not load expense items.",
+          },
+          {
+            status: 500,
+          }
+        );
+      }
+
+      items = data ?? [];
+    }
+
+    const itemIds =
+      items.map(
+        (item) =>
+          item.id
+      );
+
+    let itemSplits: {
+      id: string;
+      item_id: string;
+      member_id: string;
+      amount_owed: number;
+      created_at: string;
+    }[] = [];
+
+    if (itemIds.length > 0) {
+      const {
+        data,
+        error,
+      } = await supabase
+        .from(
+          "expense_item_splits"
+        )
+        .select(
+          `
+          id,
+          item_id,
+          member_id,
+          amount_owed,
+          created_at
+          `
+        )
+        .in(
+          "item_id",
+          itemIds
+        );
+
+      if (error) {
+        return NextResponse.json(
+          {
+            error:
+              "Could not load expense item splits.",
+          },
+          {
+            status: 500,
+          }
+        );
+      }
+
+      itemSplits =
+        data ?? [];
+    }
+
+    const expenseTitleMap =
+      new Map(
+        expenses.map(
+          (expense) => [
+            expense.id,
+            expense.title,
+          ]
+        )
+      );
+
+    const itemMap =
+      new Map(
+        items.map(
+          (item) => [
+            item.id,
+            item,
+          ]
+        )
+      );
+
+    csv = makeCsv(
+      [
+        "Item Split ID",
+        "Item ID",
+        "Expense ID",
+        "Expense",
+        "Item",
+        "Roommate",
+        "Amount Owed (RM)",
+        "Created At",
+      ],
+      itemSplits.map(
+        (split) => {
+          const item =
+            itemMap.get(
+              split.item_id
+            );
+
+          return [
+            split.id,
+            split.item_id,
+            item?.expense_id || "",
+
+            item
+              ? expenseTitleMap.get(
+                  item.expense_id
+                ) || "Unknown"
+              : "Unknown",
+
+            item?.name || "Unknown",
+
+            memberMap.get(
+              split.member_id
+            ) || "Unknown",
+
+            Number(
+              split.amount_owed
+            ).toFixed(2),
+
+            split.created_at,
+          ];
+        }
+      )
+    );
+
+    fileSuffix =
+      "expense-item-splits";
+  }
+
+  // =========================================
   // RECURRING BILLS
   // =========================================
 

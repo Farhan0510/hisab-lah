@@ -11,7 +11,7 @@ import {
   simplifyDebts,
 } from "@/lib/balances";
 
-function categoryEmoji(category: string) {
+function builtInCategoryEmoji(category: string) {
   const icons: Record<string, string> = {
     rent: "🏠",
     electricity: "⚡",
@@ -24,7 +24,7 @@ function categoryEmoji(category: string) {
     other: "📦",
   };
 
-  return icons[category] || "📦";
+  return icons[category] || null;
 }
 
 function money(amount: number) {
@@ -392,6 +392,59 @@ const confirmedSettlements =
 
   const recurringBills =
     recurringBillsData ?? [];
+
+  // =========================================
+  // CUSTOM CATEGORIES
+  // =========================================
+
+  const {
+    data: customCategoriesData,
+  } = await supabase
+    .from("house_categories")
+    .select(
+      `
+      id,
+      name,
+      emoji
+      `
+    )
+    .eq("house_id", id);
+
+  const customCategories =
+    customCategoriesData ?? [];
+
+  const customCategoryEmojiMap =
+    new Map(
+      customCategories.map(
+        (category) => [
+          category.name
+            .trim()
+            .toLowerCase(),
+          category.emoji,
+        ]
+      )
+    );
+
+  function categoryEmoji(
+    category: string
+  ) {
+    const builtIn =
+      builtInCategoryEmoji(
+        category
+      );
+
+    if (builtIn) {
+      return builtIn;
+    }
+
+    return (
+      customCategoryEmojiMap.get(
+        category
+          .trim()
+          .toLowerCase()
+      ) || "📦"
+    );
+  }
 
   // =========================================
   // BALANCES

@@ -9,6 +9,21 @@ export type EditExpenseState = {
   error: string | null;
 };
 
+type ItemizedExpenseInput = {
+  name: string;
+  quantity: number;
+  totalAmount: number;
+  memberIds: string[];
+};
+
+type PreparedItem = {
+  name: string;
+  quantity: number;
+  totalCents: number;
+  memberIds: string[];
+  splitCents: Record<string, number>;
+};
+
 export async function updateExpense(
   houseId: string,
   expenseId: string,
@@ -25,23 +40,98 @@ export async function updateExpense(
     redirect("/login");
   }
 
-  const title = (formData.get("title") as string)?.trim();
-  const amount = Number(formData.get("amount"));
-  const category = formData.get("category") as string;
-  const paidBy = formData.get("paidBy") as string;
-  const expenseDate = formData.get("expenseDate") as string;
+  // =========================================
+  // FORM DATA
+  // =========================================
+
+  const title =
+    (formData.get("title") as string)?.trim();
+
+  const amount = Number(
+    formData.get("amount")
+  );
+
+  const category =
+    formData.get("category") as string;
+
+  const paidBy =
+    formData.get("paidBy") as string;
+
+  const expenseDate =
+    formData.get("expenseDate") as string;
 
   const notes =
-    (formData.get("notes") as string)?.trim() || null;
-
-  const participantIds =
-    formData.getAll("participants") as string[];
+    (formData.get("notes") as string)?.trim() ||
+    null;
 
   const newReceiptFile =
     formData.get("receipt") as File | null;
 
   const removeReceipt =
     formData.get("removeReceipt") === "yes";
+
+  const isItemized =
+    formData.get("isItemized") === "true";
+
+  const rawItemizedData =
+    (
+      formData.get(
+        "itemizedData"
+      ) as string | null
+    )?.trim() || null;
+
+  let itemizedItems:
+    ItemizedExpenseInput[] = [];
+
+  if (isItemized) {
+    if (!rawItemizedData) {
+      return {
+        error:
+          "Add at least one item to the itemized expense.",
+      };
+    }
+
+    try {
+      const parsed =
+        JSON.parse(rawItemizedData);
+
+      if (!Array.isArray(parsed)) {
+        throw new Error();
+      }
+
+      itemizedItems =
+        parsed;
+    } catch {
+      return {
+        error:
+          "The itemized expense data is invalid.",
+      };
+    }
+  }
+
+  const rawParticipantIds =
+    formData
+      .getAll("participants")
+      .map(String);
+
+  let participantIds =
+    Array.from(
+      new Set(rawParticipantIds)
+    );
+
+  if (isItemized) {
+    participantIds =
+      Array.from(
+        new Set(
+          itemizedItems.flatMap(
+            (item) =>
+              Array.isArray(item.memberIds)
+                ? item.memberIds.map(String)
+                : []
+          )
+        )
+      );
+  }
 
   if (
     !title ||
@@ -52,7 +142,8 @@ export async function updateExpense(
     participantIds.length === 0
   ) {
     return {
-      error: "Please complete all required fields.",
+      error:
+        "Please complete all required fields.",
     };
   }
 
@@ -60,11 +151,12 @@ export async function updateExpense(
   // HOUSE
   // =========================================
 
-  const { data: house } = await supabase
-    .from("houses")
-    .select("id, created_by")
-    .eq("id", houseId)
-    .single();
+  const { data: house } =
+    await supabase
+      .from("houses")
+      .select("id, created_by")
+      .eq("id", houseId)
+      .single();
 
   if (!house) {
     return {
@@ -76,21 +168,24 @@ export async function updateExpense(
   // EXISTING EXPENSE
   // =========================================
 
-  const { data: existingExpense } = await supabase
-  .from("expenses")
-  .select(
-    `
-    id,
-    title,
-    amount,
-    category,
-    paid_by,
-    expense_date,
-    notes,
-    receipt_url,
-    created_by
-    `
-  )
+  const {
+    data: existingExpense,
+  } = await supabase
+    .from("expenses")
+    .select(
+      `
+      id,
+      title,
+      amount,
+      category,
+      paid_by,
+      expense_date,
+      notes,
+      receipt_url,
+      created_by,
+      is_itemized
+      `
+    )
     .eq("id", expenseId)
     .eq("house_id", houseId)
     .single();
@@ -101,32 +196,45 @@ export async function updateExpense(
     };
   }
 
-  // =========================================
-  // PERMISSION
-  //
-  // House owner OR expense creator
-  // =========================================
-
   const canEdit =
     house.created_by === user.id ||
     existingExpense.created_by === user.id;
 
   if (!canEdit) {
     return {
-      error: "You are not allowed to edit this expense.",
+      error:
+        "You are not allowed to edit this expense.",
     };
   }
+
+  // Keep a backup of the existing aggregate split so
+  // we can restore it if the replacement insert fails.
+  const {
+    data: oldSplitsData,
+  } = await supabase
+    .from("expense_splits")
+    .select(
+      `
+      member_id,
+      amount_owed
+      `
+    )
+    .eq("expense_id", expenseId);
+
+  const oldSplits =
+    oldSplitsData ?? [];
 
   // =========================================
   // VERIFY PAYER
   // =========================================
 
-  const { data: payer } = await supabase
-    .from("house_members")
-    .select("id")
-    .eq("id", paidBy)
-    .eq("house_id", houseId)
-    .single();
+  const { data: payer } =
+    await supabase
+      .from("house_members")
+      .select("id")
+      .eq("id", paidBy)
+      .eq("house_id", houseId)
+      .single();
 
   if (!payer) {
     return {
@@ -138,62 +246,235 @@ export async function updateExpense(
   // VERIFY PARTICIPANTS
   // =========================================
 
-  const { data: validMembers } = await supabase
-    .from("house_members")
-    .select("id")
-    .eq("house_id", houseId)
-    .in("id", participantIds);
+  const { data: validMembers } =
+    await supabase
+      .from("house_members")
+      .select("id")
+      .eq("house_id", houseId)
+      .in("id", participantIds);
 
   if (
     !validMembers ||
-    validMembers.length !== participantIds.length
+    validMembers.length !==
+      participantIds.length
   ) {
     return {
-      error: "Invalid participants.",
+      error:
+        "One or more selected roommates are invalid.",
     };
   }
 
   // =========================================
-  // EXACT RM SPLIT
+  // BUILD FINAL SPLIT
   // =========================================
 
-  const totalCents = Math.round(amount * 100);
+  const totalCents =
+    Math.round(amount * 100);
 
-  const splitCents: Record<string, number> = {};
+  const splitCents:
+    Record<string, number> = {};
 
-  let assignedCents = 0;
+  const preparedItems:
+    PreparedItem[] = [];
 
-  for (const memberId of participantIds) {
-    const rawValue =
-      formData.get(`split_${memberId}`);
-
-    const value = Number(rawValue);
-
-    if (
-      rawValue === null ||
-      rawValue === "" ||
-      !Number.isFinite(value) ||
-      value < 0
-    ) {
+  if (isItemized) {
+    if (itemizedItems.length === 0) {
       return {
         error:
-          "Every selected roommate needs a valid split amount.",
+          "Add at least one item.",
       };
     }
 
-    const cents = Math.round(value * 100);
+    let itemGrandTotalCents = 0;
 
-    splitCents[memberId] = cents;
-    assignedCents += cents;
+    for (const item of itemizedItems) {
+      const name =
+        String(item.name || "").trim();
+
+      const quantity =
+        Number(item.quantity);
+
+      const itemAmount =
+        Number(item.totalAmount);
+
+      const memberIds =
+        Array.from(
+          new Set(
+            Array.isArray(item.memberIds)
+              ? item.memberIds.map(String)
+              : []
+          )
+        );
+
+      if (
+        !name ||
+        name.length > 120
+      ) {
+        return {
+          error:
+            "Every item needs a valid name.",
+        };
+      }
+
+      if (
+        !Number.isFinite(quantity) ||
+        quantity <= 0
+      ) {
+        return {
+          error:
+            `Enter a valid quantity for "${name}".`,
+        };
+      }
+
+      if (
+        !Number.isFinite(itemAmount) ||
+        itemAmount < 0
+      ) {
+        return {
+          error:
+            `Enter a valid amount for "${name}".`,
+        };
+      }
+
+      if (memberIds.length === 0) {
+        return {
+          error:
+            `Choose at least one roommate for "${name}".`,
+        };
+      }
+
+      const itemTotalCents =
+        Math.round(itemAmount * 100);
+
+      itemGrandTotalCents +=
+        itemTotalCents;
+
+      const baseCents =
+        Math.floor(
+          itemTotalCents /
+            memberIds.length
+        );
+
+      const remainder =
+        itemTotalCents %
+        memberIds.length;
+
+      const itemSplitCents:
+        Record<string, number> = {};
+
+      memberIds.forEach(
+        (memberId, index) => {
+          const cents =
+            baseCents +
+            (index < remainder
+              ? 1
+              : 0);
+
+          itemSplitCents[
+            memberId
+          ] = cents;
+
+          splitCents[
+            memberId
+          ] =
+            (splitCents[
+              memberId
+            ] || 0) +
+            cents;
+        }
+      );
+
+      preparedItems.push({
+        name,
+        quantity,
+        totalCents:
+          itemTotalCents,
+        memberIds,
+        splitCents:
+          itemSplitCents,
+      });
+    }
+
+    if (
+      itemGrandTotalCents !==
+      totalCents
+    ) {
+      return {
+        error:
+          `Items total RM ${(
+            itemGrandTotalCents / 100
+          ).toFixed(
+            2
+          )}, but the expense total is RM ${(
+            totalCents / 100
+          ).toFixed(2)}.`,
+      };
+    }
+  } else {
+    let assignedCents = 0;
+
+    for (const memberId of participantIds) {
+      const rawValue =
+        formData.get(
+          `split_${memberId}`
+        );
+
+      const value =
+        Number(rawValue);
+
+      if (
+        rawValue === null ||
+        rawValue === "" ||
+        !Number.isFinite(value) ||
+        value < 0
+      ) {
+        return {
+          error:
+            "Every selected roommate needs a valid split amount.",
+        };
+      }
+
+      const cents =
+        Math.round(value * 100);
+
+      splitCents[
+        memberId
+      ] = cents;
+
+      assignedCents += cents;
+    }
+
+    if (
+      assignedCents !== totalCents
+    ) {
+      return {
+        error:
+          `Split currently totals RM ${(
+            assignedCents / 100
+          ).toFixed(
+            2
+          )}. It must equal RM ${(
+            totalCents / 100
+          ).toFixed(2)}.`,
+      };
+    }
   }
 
-  if (assignedCents !== totalCents) {
+  const finalSplitTotal =
+    Object.values(
+      splitCents
+    ).reduce(
+      (sum, cents) =>
+        sum + cents,
+      0
+    );
+
+  if (
+    finalSplitTotal !== totalCents
+  ) {
     return {
-      error: `Split currently totals RM ${(
-        assignedCents / 100
-      ).toFixed(2)}. It must equal RM ${(
-        totalCents / 100
-      ).toFixed(2)}.`,
+      error:
+        "The calculated split does not match the expense total.",
     };
   }
 
@@ -261,7 +542,8 @@ export async function updateExpense(
           newUploadedReceiptPath,
           newReceiptFile,
           {
-            cacheControl: "3600",
+            cacheControl:
+              "3600",
             upsert: false,
             contentType:
               newReceiptFile.type,
@@ -288,6 +570,154 @@ export async function updateExpense(
   }
 
   // =========================================
+  // PREPARE NEW ITEM DATA
+  // =========================================
+
+  let newItemIds:
+    string[] = [];
+
+  let createdItemRows:
+    {
+      id: string;
+      sort_order: number;
+    }[] = [];
+
+  if (isItemized) {
+    const itemRows =
+      preparedItems.map(
+        (item, index) => ({
+          expense_id:
+            expenseId,
+          name:
+            item.name,
+          quantity:
+            item.quantity,
+          total_amount:
+            item.totalCents / 100,
+          sort_order:
+            index,
+        })
+      );
+
+    const {
+      data,
+      error,
+    } = await supabase
+      .from("expense_items")
+      .insert(itemRows)
+      .select(
+        `
+        id,
+        sort_order
+        `
+      );
+
+    if (
+      error ||
+      !data ||
+      data.length !==
+        preparedItems.length
+    ) {
+      if (newUploadedReceiptPath) {
+        await supabase.storage
+          .from("receipts")
+          .remove([
+            newUploadedReceiptPath,
+          ]);
+      }
+
+      return {
+        error:
+          "Could not prepare the updated item list.",
+      };
+    }
+
+    createdItemRows = data;
+    newItemIds =
+      data.map(
+        (item) => item.id
+      );
+
+    const itemIdByOrder =
+      new Map(
+        data.map(
+          (item) => [
+            item.sort_order,
+            item.id,
+          ]
+        )
+      );
+
+    const itemSplitRows:
+      {
+        item_id: string;
+        member_id: string;
+        amount_owed: number;
+      }[] = [];
+
+    preparedItems.forEach(
+      (item, index) => {
+        const itemId =
+          itemIdByOrder.get(
+            index
+          );
+
+        if (!itemId) {
+          return;
+        }
+
+        for (
+          const memberId of
+            item.memberIds
+        ) {
+          itemSplitRows.push({
+            item_id:
+              itemId,
+            member_id:
+              memberId,
+            amount_owed:
+              item.splitCents[
+                memberId
+              ] / 100,
+          });
+        }
+      }
+    );
+
+    const {
+      error:
+        itemSplitInsertError,
+    } = await supabase
+      .from(
+        "expense_item_splits"
+      )
+      .insert(itemSplitRows);
+
+    if (itemSplitInsertError) {
+      await supabase
+        .from("expense_items")
+        .delete()
+        .in(
+          "id",
+          newItemIds
+        );
+
+      if (newUploadedReceiptPath) {
+        await supabase.storage
+          .from("receipts")
+          .remove([
+            newUploadedReceiptPath,
+          ]);
+      }
+
+      return {
+        error:
+          "Could not prepare the updated item assignments.",
+      };
+    }
+  }
+
+  // =========================================
   // UPDATE EXPENSE
   // =========================================
 
@@ -299,8 +729,14 @@ export async function updateExpense(
         amount:
           totalCents / 100,
         category,
-        paid_by: paidBy,
-        split_method: "exact",
+        paid_by:
+          paidBy,
+        split_method:
+          isItemized
+            ? "exact"
+            : "exact",
+        is_itemized:
+          isItemized,
         expense_date:
           expenseDate,
         notes,
@@ -311,9 +747,17 @@ export async function updateExpense(
       .eq("house_id", houseId);
 
   if (updateError) {
-    if (
-      newUploadedReceiptPath
-    ) {
+    if (newItemIds.length > 0) {
+      await supabase
+        .from("expense_items")
+        .delete()
+        .in(
+          "id",
+          newItemIds
+        );
+    }
+
+    if (newUploadedReceiptPath) {
       await supabase.storage
         .from("receipts")
         .remove([
@@ -328,7 +772,7 @@ export async function updateExpense(
   }
 
   // =========================================
-  // REPLACE SPLITS
+  // REPLACE AGGREGATE SPLITS
   // =========================================
 
   const { error: deleteSplitError } =
@@ -362,12 +806,30 @@ export async function updateExpense(
     );
 
   const {
-    error: insertSplitError,
+    error:
+      insertSplitError,
   } = await supabase
     .from("expense_splits")
     .insert(splitRows);
 
   if (insertSplitError) {
+    if (oldSplits.length > 0) {
+      await supabase
+        .from("expense_splits")
+        .insert(
+          oldSplits.map(
+            (split) => ({
+              expense_id:
+                expenseId,
+              member_id:
+                split.member_id,
+              amount_owed:
+                split.amount_owed,
+            })
+          )
+        );
+    }
+
     return {
       error:
         "Expense details were updated, but the new split could not be saved.",
@@ -375,43 +837,103 @@ export async function updateExpense(
   }
 
   // =========================================
-// AUDIT LOG
-// =========================================
+  // REMOVE OLD ITEM DATA
+  // =========================================
 
-await writeAuditLog({
-  supabase,
-  houseId,
-  userId: user.id,
-  action: "update",
-  entityType: "expense",
-  entityId: expenseId,
-  description: `Updated expense "${title}" from RM ${Number(
-    existingExpense.amount
-  ).toFixed(2)} to RM ${(totalCents / 100).toFixed(2)}.`,
-  metadata: {
-    before: {
-      title: existingExpense.title,
-      amount: Number(existingExpense.amount),
-      category: existingExpense.category,
-      paidBy: existingExpense.paid_by,
-      expenseDate: existingExpense.expense_date,
-      notes: existingExpense.notes,
-      receiptUrl: existingExpense.receipt_url,
-    },
+  if (isItemized) {
+    if (newItemIds.length > 0) {
+      await supabase
+        .from("expense_items")
+        .delete()
+        .eq(
+          "expense_id",
+          expenseId
+        )
+        .not(
+          "id",
+          "in",
+          `(${newItemIds.join(",")})`
+        );
+    }
+  } else {
+    await supabase
+      .from("expense_items")
+      .delete()
+      .eq(
+        "expense_id",
+        expenseId
+      );
+  }
 
-    after: {
-      title,
-      amount: totalCents / 100,
-      category,
-      paidBy,
-      expenseDate,
-      notes,
-      receiptUrl: finalReceiptPath,
-      splitMethod: "exact",
-      participantCount: participantIds.length,
+  // =========================================
+  // AUDIT LOG
+  // =========================================
+
+  await writeAuditLog({
+    supabase,
+    houseId,
+    userId: user.id,
+    action: "update",
+    entityType:
+      "expense",
+    entityId:
+      expenseId,
+    description:
+      `Updated expense "${title}" from RM ${Number(
+        existingExpense.amount
+      ).toFixed(
+        2
+      )} to RM ${(
+        totalCents / 100
+      ).toFixed(2)}.`,
+    metadata: {
+      before: {
+        title:
+          existingExpense.title,
+        amount:
+          Number(
+            existingExpense.amount
+          ),
+        category:
+          existingExpense.category,
+        paidBy:
+          existingExpense.paid_by,
+        expenseDate:
+          existingExpense.expense_date,
+        notes:
+          existingExpense.notes,
+        receiptUrl:
+          existingExpense.receipt_url,
+        isItemized:
+          Boolean(
+            existingExpense.is_itemized
+          ),
+      },
+
+      after: {
+        title,
+        amount:
+          totalCents / 100,
+        category,
+        paidBy,
+        expenseDate,
+        notes,
+        receiptUrl:
+          finalReceiptPath,
+        splitMethod:
+          isItemized
+            ? "itemized"
+            : "exact",
+        isItemized,
+        itemCount:
+          isItemized
+            ? preparedItems.length
+            : 0,
+        participantCount:
+          participantIds.length,
+      },
     },
-  },
-});
+  });
 
   // =========================================
   // CLEAN OLD RECEIPT
@@ -451,6 +973,10 @@ await writeAuditLog({
   );
 
   revalidatePath(
+    `/house/${houseId}/expenses`
+  );
+
+  revalidatePath(
     `/house/${houseId}/expenses/${expenseId}`
   );
 
@@ -458,7 +984,15 @@ await writeAuditLog({
     `/house/${houseId}/activity`
   );
 
+  revalidatePath(
+    `/house/${houseId}/balances`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/insights`
+  );
+
   redirect(
-    `/house/${houseId}`
+    `/house/${houseId}/expenses/${expenseId}`
   );
 }

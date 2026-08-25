@@ -18,6 +18,12 @@ type Member = {
   user_id: string | null;
 };
 
+type CustomCategory = {
+  id: string;
+  name: string;
+  emoji: string;
+};
+
 type SplitMethod =
   | "equal"
   | "exact"
@@ -31,9 +37,11 @@ const initialState: RecurringBillActionState = {
 export default function RecurringBillForm({
   houseId,
   members,
+  customCategories,
 }: {
   houseId: string;
   members: Member[];
+  customCategories: CustomCategory[];
 }) {
   const [amount, setAmount] =
     useState("");
@@ -292,6 +300,26 @@ export default function RecurringBillForm({
               <option value="other">
                 📦 Other
               </option>
+
+              {customCategories.length > 0 && (
+                <optgroup label="Custom categories">
+                  {customCategories.map(
+                    (customCategory) => (
+                      <option
+                        key={
+                          customCategory.id
+                        }
+                        value={customCategory.name
+                          .trim()
+                          .toLowerCase()}
+                      >
+                        {customCategory.emoji}{" "}
+                        {customCategory.name}
+                      </option>
+                    )
+                  )}
+                </optgroup>
+              )}
             </select>
           </div>
         </div>

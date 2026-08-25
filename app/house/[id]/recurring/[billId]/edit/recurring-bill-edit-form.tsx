@@ -20,6 +20,12 @@ type Member = {
   user_id: string | null;
 };
 
+type CustomCategory = {
+  id: string;
+  name: string;
+  emoji: string;
+};
+
 type SplitMethod =
   | "equal"
   | "exact"
@@ -49,11 +55,13 @@ export default function RecurringBillEditForm({
   houseId,
   billId,
   members,
+  customCategories,
   bill,
 }: {
   houseId: string;
   billId: string;
   members: Member[];
+  customCategories: CustomCategory[];
   bill: BillData;
 }) {
   const [amount, setAmount] =
@@ -363,6 +371,26 @@ export default function RecurringBillEditForm({
                 <option value="other">
                   📦 Other
                 </option>
+
+              {customCategories.length > 0 && (
+                <optgroup label="Custom categories">
+                  {customCategories.map(
+                    (customCategory) => (
+                      <option
+                        key={
+                          customCategory.id
+                        }
+                        value={customCategory.name
+                          .trim()
+                          .toLowerCase()}
+                      >
+                        {customCategory.emoji}{" "}
+                        {customCategory.name}
+                      </option>
+                    )
+                  )}
+                </optgroup>
+              )}
               </select>
             </div>
           </div>

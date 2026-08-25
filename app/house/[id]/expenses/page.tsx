@@ -186,6 +186,43 @@ export default async function ExpensesPage({
       )
     );
 
+  // =========================================
+  // CUSTOM CATEGORIES
+  // =========================================
+
+  const {
+    data: customCategoriesData,
+  } = await supabase
+    .from("house_categories")
+    .select(
+      `
+      id,
+      name,
+      emoji
+      `
+    )
+    .eq("house_id", id)
+    .order("name");
+
+  const customCategories =
+    customCategoriesData ?? [];
+
+  const customCategoryMap =
+    new Map(
+      customCategories.map(
+        (category) => [
+          category.name
+            .trim()
+            .toLowerCase(),
+          {
+            name:
+              category.name,
+            emoji:
+              category.emoji,
+          },
+        ]
+      )
+    );
 
       // =========================================
   // MEMBER AVATARS
@@ -472,6 +509,31 @@ export default async function ExpensesPage({
           </div>
         </header>
 
+        {/* GROCERIES SHORTCUT */}
+
+        <Link
+          href={`/house/${id}/groceries`}
+          className="mt-5 flex items-center gap-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] px-4 py-4 transition hover:bg-[var(--surface-hover)] active:scale-[0.99]"
+        >
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[var(--accent-soft)] text-lg">
+            🛒
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">
+              Groceries
+            </p>
+
+            <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+              Split shopping items by roommate, then create one itemized expense.
+            </p>
+          </div>
+
+          <span className="shrink-0 text-[var(--accent)]">
+            ›
+          </span>
+        </Link>
+
         {/* FILTER AREA */}
 
         <form
@@ -545,6 +607,33 @@ export default async function ExpensesPage({
               <option value="other">
                 Other
               </option>
+
+              {customCategories.length >
+                0 && (
+                <optgroup label="Custom categories">
+                  {customCategories.map(
+                    (
+                      customCategory
+                    ) => (
+                      <option
+                        key={
+                          customCategory.id
+                        }
+                        value={customCategory.name
+                          .trim()
+                          .toLowerCase()}
+                      >
+                        {
+                          customCategory.emoji
+                        }{" "}
+                        {
+                          customCategory.name
+                        }
+                      </option>
+                    )
+                  )}
+                </optgroup>
+              )}
             </select>
 
             <select
@@ -716,6 +805,25 @@ export default async function ExpensesPage({
       expense.paid_by
     ) || null;
 
+  const customCategory =
+    customCategoryMap.get(
+      expense.category
+        .trim()
+        .toLowerCase()
+    );
+
+  const displayCategoryEmoji =
+    customCategory?.emoji ||
+    categoryEmoji(
+      expense.category
+    );
+
+  const displayCategoryLabel =
+    customCategory?.name ||
+    categoryLabel(
+      expense.category
+    );
+
   return (
     <Link
                     key={
@@ -731,9 +839,7 @@ export default async function ExpensesPage({
                     {/* CATEGORY ICON */}
 
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[var(--surface-raised)] text-lg">
-                      {categoryEmoji(
-                        expense.category
-                      )}
+                      {displayCategoryEmoji}
                     </div>
 
                     {/* INFO */}
@@ -758,9 +864,7 @@ export default async function ExpensesPage({
                           expense.expense_date
                         )}
                         {" · "}
-                        {categoryLabel(
-                          expense.category
-                        )}
+                        {displayCategoryLabel}
                       </p>
 
                       <div className="mt-1 flex items-center gap-1.5">

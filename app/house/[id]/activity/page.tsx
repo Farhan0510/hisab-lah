@@ -60,24 +60,110 @@ function activityIcon(
   return "•";
 }
 
-function activityLabel(
-  entityType: string,
-  action: string
+function isItemizedExpenseLog(
+  log: AuditLog
 ) {
+  if (
+    log.entity_type !==
+    "expense"
+  ) {
+    return false;
+  }
+
+  const metadata =
+    log.metadata;
+
+  if (!metadata) {
+    return false;
+  }
+
+  if (
+    metadata.isItemized ===
+    true
+  ) {
+    return true;
+  }
+
+  if (
+    metadata.splitMethod ===
+    "itemized"
+  ) {
+    return true;
+  }
+
+  const after =
+    metadata.after;
+
+  if (
+    after &&
+    typeof after ===
+      "object" &&
+    !Array.isArray(after)
+  ) {
+    const afterRecord =
+      after as Record<
+        string,
+        unknown
+      >;
+
+    if (
+      afterRecord.isItemized ===
+        true ||
+      afterRecord.splitMethod ===
+        "itemized"
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function activityLabel(
+  log: AuditLog
+) {
+  const {
+    entity_type:
+      entityType,
+    action,
+  } = log;
+
   if (entityType === "expense") {
-    if (action === "create") return "Expense added";
-    if (action === "update") return "Expense updated";
-    if (action === "delete") return "Expense deleted";
-    return "Expense";
+    const itemized =
+      isItemizedExpenseLog(
+        log
+      );
+
+    if (action === "create") {
+      return itemized
+        ? "Itemized expense added"
+        : "Expense added";
+    }
+
+    if (action === "update") {
+      return itemized
+        ? "Itemized expense updated"
+        : "Expense updated";
+    }
+
+    if (action === "delete") {
+      return itemized
+        ? "Itemized expense deleted"
+        : "Expense deleted";
+    }
+
+    return itemized
+      ? "Itemized expense"
+      : "Expense";
   }
 
   if (entityType === "settlement") {
-  if (action === "create") return "Payment submitted";
-  if (action === "confirm") return "Payment confirmed";
-  if (action === "reject") return "Payment rejected";
-  if (action === "delete") return "Payment deleted";
-  return "Payment";
-}
+    if (action === "create") return "Payment submitted";
+    if (action === "confirm") return "Payment confirmed";
+    if (action === "reject") return "Payment rejected";
+    if (action === "delete") return "Payment deleted";
+    return "Payment";
+  }
 
   if (entityType === "recurring_bill") {
     if (action === "create") return "Recurring bill added";
@@ -700,8 +786,7 @@ export default async function ActivityPage({
                         <div className="flex items-start justify-between gap-3">
                           <p className="text-sm font-semibold">
                             {activityLabel(
-                              log.entity_type,
-                              log.action
+                              log
                             )}
                           </p>
 

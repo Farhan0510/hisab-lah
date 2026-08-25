@@ -72,6 +72,27 @@ export default async function NewRecurringBillPage({
   }
 
   // =========================================
+  // CUSTOM CATEGORIES
+  // =========================================
+
+  const {
+    data: customCategoriesData,
+  } = await supabase
+    .from("house_categories")
+    .select(
+      `
+      id,
+      name,
+      emoji
+      `
+    )
+    .eq("house_id", id)
+    .order("name");
+
+  const customCategories =
+    customCategoriesData ?? [];
+
+  // =========================================
   // PAGE
   // =========================================
 
@@ -109,6 +130,9 @@ export default async function NewRecurringBillPage({
         <RecurringBillForm
           houseId={id}
           members={members}
+          customCategories={
+            customCategories
+          }
         />
 
         <BottomNav

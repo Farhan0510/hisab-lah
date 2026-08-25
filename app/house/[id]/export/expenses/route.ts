@@ -146,6 +146,7 @@ export async function GET(
       amount,
       paid_by,
       split_method,
+      is_itemized,
       expense_date,
       notes,
       receipt_url,
@@ -187,6 +188,7 @@ export async function GET(
     "Amount (RM)",
     "Paid By",
     "Split Method",
+    "Itemized",
     "Expense Date",
     "Notes",
     "Has Receipt",
@@ -206,6 +208,9 @@ export async function GET(
           expense.paid_by
         ) || "Unknown",
         expense.split_method,
+        expense.is_itemized
+          ? "Yes"
+          : "No",
         expense.expense_date,
         expense.notes || "",
         expense.receipt_url

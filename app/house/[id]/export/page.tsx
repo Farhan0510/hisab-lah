@@ -37,6 +37,18 @@ const individualExports = [
       "Who was included and how much each roommate owed.",
   },
   {
+    type: "expense-items",
+    title: "Expense items",
+    description:
+      "Line items, quantities and totals from itemized expenses.",
+  },
+  {
+    type: "expense-item-splits",
+    title: "Item splits",
+    description:
+      "Who shared each item and how much they owed for it.",
+  },
+  {
     type: "payments",
     title: "Payments",
     description:
@@ -193,6 +205,8 @@ export default async function ExportPage({
               {[
                 "Expenses",
                 "Splits",
+                "Items",
+                "Item splits",
                 "Payments",
                 "Recurring",
                 "Roommates",

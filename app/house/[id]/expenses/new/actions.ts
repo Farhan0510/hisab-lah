@@ -24,6 +24,15 @@ type RecurringFrequency =
  * Advances a YYYY-MM-DD date without relying on the
  * browser/server local timezone.
  */
+
+type ItemizedExpenseInput = {
+  name: string;
+  quantity: number;
+  totalAmount: number;
+  memberIds: string[];
+};
+
+
 function advanceRecurringDate(
   dateString: string,
   frequency: RecurringFrequency
@@ -170,25 +179,93 @@ export async function createExpense(
       "receipt"
     ) as File | null;
 
-  const rawParticipantIds =
-    formData
-      .getAll("participants")
-      .map(String);
+  const recurringBillId =
+  (
+    formData.get(
+      "recurringBillId"
+    ) as string | null
+  )?.trim() || null;
 
-  // Remove accidental duplicates.
-  const participantIds =
+// ========================================
+// ITEMIZED FORM DATA
+// ========================================
+
+const isItemized =
+  formData.get(
+    "isItemized"
+  ) === "true";
+
+const rawItemizedData =
+  (
+    formData.get(
+      "itemizedData"
+    ) as string | null
+  )?.trim() || null;
+
+let itemizedItems:
+  ItemizedExpenseInput[] = [];
+
+if (isItemized) {
+  if (!rawItemizedData) {
+    return {
+      error:
+        "Add at least one item to the itemized expense.",
+    };
+  }
+
+  try {
+    const parsed =
+      JSON.parse(
+        rawItemizedData
+      );
+
+    if (!Array.isArray(parsed)) {
+      throw new Error();
+    }
+
+    itemizedItems =
+      parsed;
+  } catch {
+    return {
+      error:
+        "The itemized expense data is invalid.",
+    };
+  }
+}
+
+// ========================================
+// PARTICIPANTS
+// ========================================
+
+const rawParticipantIds =
+  formData
+    .getAll("participants")
+    .map(String);
+
+let participantIds =
+  Array.from(
+    new Set(
+      rawParticipantIds
+    )
+  );
+
+if (isItemized) {
+  participantIds =
     Array.from(
       new Set(
-        rawParticipantIds
+        itemizedItems.flatMap(
+          (item) =>
+            Array.isArray(
+              item.memberIds
+            )
+              ? item.memberIds.map(
+                  String
+                )
+              : []
+        )
       )
     );
-
-  const recurringBillId =
-    (
-      formData.get(
-        "recurringBillId"
-      ) as string | null
-    )?.trim() || null;
+}
 
   // ========================================
   // BASIC VALIDATION
@@ -209,6 +286,7 @@ export async function createExpense(
   }
 
   if (
+    !isItemized &&
     ![
       "equal",
       "exact",
@@ -221,7 +299,6 @@ export async function createExpense(
         "Invalid split method.",
     };
   }
-
   // ========================================
   // VERIFY HOUSE
   // ========================================
@@ -284,10 +361,10 @@ export async function createExpense(
 
   let recurringBill:
     | {
-        id: string;
-        frequency: RecurringFrequency;
-        next_due_date: string;
-      }
+      id: string;
+      frequency: RecurringFrequency;
+      next_due_date: string;
+    }
     | null = null;
 
   if (recurringBillId) {
@@ -405,7 +482,7 @@ export async function createExpense(
   if (
     !validMembers ||
     validMembers.length !==
-      participantIds.length
+    participantIds.length
   ) {
     return {
       error:
@@ -429,11 +506,195 @@ export async function createExpense(
     number
   > = {};
 
+
+  // ========================================
+  // ITEMIZED EXPENSE
+  // ========================================
+
+  type PreparedItem = {
+    name: string;
+    quantity: number;
+    totalCents: number;
+    memberIds: string[];
+    splitCents: Record<
+      string,
+      number
+    >;
+  };
+
+  const preparedItems:
+    PreparedItem[] = [];
+
+  if (isItemized) {
+    if (
+      itemizedItems.length === 0
+    ) {
+      return {
+        error:
+          "Add at least one item.",
+      };
+    }
+
+    let itemGrandTotalCents =
+      0;
+
+    for (
+      const item of itemizedItems
+    ) {
+      const name =
+        String(
+          item.name || ""
+        ).trim();
+
+      const quantity =
+        Number(
+          item.quantity
+        );
+
+      const itemAmount =
+        Number(
+          item.totalAmount
+        );
+
+      const memberIds =
+        Array.from(
+          new Set(
+            Array.isArray(
+              item.memberIds
+            )
+              ? item.memberIds.map(
+                String
+              )
+              : []
+          )
+        );
+
+      if (
+        !name ||
+        name.length > 120
+      ) {
+        return {
+          error:
+            "Every item needs a valid name.",
+        };
+      }
+
+      if (
+        !Number.isFinite(
+          quantity
+        ) ||
+        quantity <= 0
+      ) {
+        return {
+          error: `Enter a valid quantity for "${name}".`,
+        };
+      }
+
+      if (
+        !Number.isFinite(
+          itemAmount
+        ) ||
+        itemAmount < 0
+      ) {
+        return {
+          error: `Enter a valid amount for "${name}".`,
+        };
+      }
+
+      if (
+        memberIds.length ===
+        0
+      ) {
+        return {
+          error: `Choose at least one roommate for "${name}".`,
+        };
+      }
+
+      const itemTotalCents =
+        Math.round(
+          itemAmount * 100
+        );
+
+      itemGrandTotalCents +=
+        itemTotalCents;
+
+      const baseCents =
+        Math.floor(
+          itemTotalCents /
+          memberIds.length
+        );
+
+      const remainder =
+        itemTotalCents %
+        memberIds.length;
+
+      const itemSplitCents:
+        Record<
+          string,
+          number
+        > = {};
+
+      memberIds.forEach(
+        (
+          memberId,
+          index
+        ) => {
+          const cents =
+            baseCents +
+            (index < remainder
+              ? 1
+              : 0);
+
+          itemSplitCents[
+            memberId
+          ] = cents;
+
+          splitCents[
+            memberId
+          ] =
+            (splitCents[
+              memberId
+            ] || 0) +
+            cents;
+        }
+      );
+
+      preparedItems.push({
+        name,
+        quantity,
+        totalCents:
+          itemTotalCents,
+        memberIds,
+        splitCents:
+          itemSplitCents,
+      });
+    }
+
+    if (
+      itemGrandTotalCents !==
+      totalCents
+    ) {
+      return {
+        error: `Items total RM ${(
+          itemGrandTotalCents /
+          100
+        ).toFixed(
+          2
+        )}, but the expense total is RM ${(
+          totalCents / 100
+        ).toFixed(
+          2
+        )}.`,
+      };
+    }
+  }
+
   // ========================================
   // EQUAL SPLIT
   // ========================================
 
   if (
+    !isItemized &&
     splitMethod === "equal"
   ) {
     const count =
@@ -468,6 +729,7 @@ export async function createExpense(
   // ========================================
 
   else if (
+    !isItemized &&
     splitMethod === "exact"
   ) {
     let assignedCents = 0;
@@ -529,6 +791,7 @@ export async function createExpense(
   // ========================================
 
   else if (
+    !isItemized &&
     splitMethod ===
     "percentage"
   ) {
@@ -584,7 +847,7 @@ export async function createExpense(
     if (
       Math.abs(
         percentageTotal -
-          100
+        100
       ) > 0.001
     ) {
       return {
@@ -655,8 +918,8 @@ export async function createExpense(
     ) {
       const target =
         rawAllocations[
-          index %
-            rawAllocations.length
+        index %
+        rawAllocations.length
         ];
 
       splitCents[
@@ -673,6 +936,7 @@ export async function createExpense(
   // ========================================
 
   else if (
+    !isItemized &&
     splitMethod === "shares"
   ) {
     const shares: {
@@ -792,8 +1056,8 @@ export async function createExpense(
     ) {
       const target =
         rawAllocations[
-          index %
-            rawAllocations.length
+        index %
+        rawAllocations.length
         ];
 
       splitCents[
@@ -892,7 +1156,7 @@ export async function createExpense(
 
     const {
       error:
-        uploadError,
+      uploadError,
     } =
       await supabase.storage
         .from("receipts")
@@ -941,7 +1205,12 @@ export async function createExpense(
         paidBy,
 
       split_method:
-        splitMethod,
+        isItemized
+          ? "exact"
+          : splitMethod,
+
+      is_itemized:
+        isItemized,
 
       expense_date:
         expenseDate,
@@ -979,6 +1248,168 @@ export async function createExpense(
   }
 
   // ========================================
+  // CREATE ITEMIZED DATA
+  // ========================================
+
+  if (isItemized) {
+    const itemRows =
+      preparedItems.map(
+        (
+          item,
+          index
+        ) => ({
+          expense_id:
+            expense.id,
+
+          name:
+            item.name,
+
+          quantity:
+            item.quantity,
+
+          total_amount:
+            item.totalCents /
+            100,
+
+          sort_order:
+            index,
+        })
+      );
+
+    const {
+      data: createdItems,
+      error:
+      itemInsertError,
+    } = await supabase
+      .from(
+        "expense_items"
+      )
+      .insert(
+        itemRows
+      )
+      .select(
+        `
+      id,
+      sort_order
+      `
+      );
+
+    if (
+      itemInsertError ||
+      !createdItems ||
+      createdItems.length !==
+      preparedItems.length
+    ) {
+      await supabase
+        .from("expenses")
+        .delete()
+        .eq(
+          "id",
+          expense.id
+        );
+
+      if (receiptPath) {
+        await supabase.storage
+          .from("receipts")
+          .remove([
+            receiptPath,
+          ]);
+      }
+
+      return {
+        error:
+          "Could not save the expense items.",
+      };
+    }
+
+    const createdItemMap =
+      new Map(
+        createdItems.map(
+          (item) => [
+            item.sort_order,
+            item.id,
+          ]
+        )
+      );
+
+    const itemSplitRows: {
+      item_id: string;
+      member_id: string;
+      amount_owed: number;
+    }[] = [];
+
+    preparedItems.forEach(
+      (
+        item,
+        index
+      ) => {
+        const itemId =
+          createdItemMap.get(
+            index
+          );
+
+        if (!itemId) {
+          return;
+        }
+
+        for (
+          const memberId of
+          item.memberIds
+        ) {
+          itemSplitRows.push({
+            item_id:
+              itemId,
+
+            member_id:
+              memberId,
+
+            amount_owed:
+              item.splitCents[
+              memberId
+              ] / 100,
+          });
+        }
+      }
+    );
+
+    const {
+      error:
+      itemSplitInsertError,
+    } = await supabase
+      .from(
+        "expense_item_splits"
+      )
+      .insert(
+        itemSplitRows
+      );
+
+    if (
+      itemSplitInsertError
+    ) {
+      await supabase
+        .from("expenses")
+        .delete()
+        .eq(
+          "id",
+          expense.id
+        );
+
+      if (receiptPath) {
+        await supabase.storage
+          .from("receipts")
+          .remove([
+            receiptPath,
+          ]);
+      }
+
+      return {
+        error:
+          "Could not save the item assignments.",
+      };
+    }
+  }
+
+  // ========================================
   // CREATE EXPENSE SPLITS
   // ========================================
 
@@ -993,14 +1424,14 @@ export async function createExpense(
 
         amount_owed:
           splitCents[
-            memberId
+          memberId
           ] / 100,
       })
     );
 
   const {
     error:
-      splitInsertError,
+    splitInsertError,
   } = await supabase
     .from(
       "expense_splits"
@@ -1058,7 +1489,17 @@ export async function createExpense(
       category,
       amount: totalCents / 100,
       paidBy,
-      splitMethod,
+      splitMethod:
+  isItemized
+    ? "itemized"
+    : splitMethod,
+
+isItemized,
+
+itemCount:
+  isItemized
+    ? preparedItems.length
+    : 0,
       participantCount:
         participantIds.length,
       expenseDate,
@@ -1085,7 +1526,7 @@ export async function createExpense(
     if (nextDate) {
       const {
         error:
-          recurringUpdateError,
+        recurringUpdateError,
       } = await supabase
         .from(
           "recurring_bills"

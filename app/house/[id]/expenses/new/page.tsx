@@ -8,14 +8,19 @@ export default async function NewExpensePage({
   params,
   searchParams,
 }: {
-  params: Promise<{ id: string }>;
+  params: Promise<{
+    id: string;
+  }>;
   searchParams: Promise<{
-  recurring?: string;
-  duplicate?: string;
-}>;
+    recurring?: string;
+    duplicate?: string;
+  }>;
 }) {
-  const { id } = await params;
-  const query = await searchParams;
+  const { id } =
+    await params;
+
+  const query =
+    await searchParams;
 
   const supabase =
     await createClient();
@@ -48,7 +53,7 @@ export default async function NewExpensePage({
   }
 
   // =========================================
-  // VERIFY CURRENT USER IS A LINKED MEMBER
+  // VERIFY CURRENT USER
   // =========================================
 
   const {
@@ -83,7 +88,6 @@ export default async function NewExpensePage({
   const members =
     membersData ?? [];
 
-
   // =========================================
   // CUSTOM CATEGORIES
   // =========================================
@@ -106,10 +110,10 @@ export default async function NewExpensePage({
     customCategoriesData ?? [];
 
   // =========================================
-  // OPTIONAL RECURRING BILL PREFILL
+  // PREFILL TYPE
   // =========================================
 
-    type ExpensePrefill = {
+  type ExpensePrefill = {
     recurringBillId?: string;
     source:
       | "recurring"
@@ -129,12 +133,23 @@ export default async function NewExpensePage({
       string
     >;
     notes: string;
+    isItemized?: boolean;
+    itemizedItems?: {
+      name: string;
+      quantity: string;
+      totalAmount: string;
+      memberIds: string[];
+    }[];
   };
 
   let expensePrefill:
     | ExpensePrefill
     | undefined;
-    
+
+  // =========================================
+  // OPTIONAL RECURRING BILL PREFILL
+  // =========================================
+
   if (query.recurring) {
     const {
       data: recurringBill,
@@ -187,12 +202,16 @@ export default async function NewExpensePage({
             split.member_id
         );
 
-      const splitValues: Record<
-        string,
-        string
-      > = {};
+      const splitValues:
+        Record<
+          string,
+          string
+        > = {};
 
-      for (const split of recurringSplits) {
+      for (
+        const split of
+          recurringSplits
+      ) {
         if (
           split.split_value !==
             null &&
@@ -201,14 +220,17 @@ export default async function NewExpensePage({
         ) {
           splitValues[
             split.member_id
-          ] = String(
-            split.split_value
-          );
+          ] =
+            String(
+              split.split_value
+            );
         }
       }
 
       expensePrefill = {
-  source: "recurring",
+        source:
+          "recurring",
+
         recurringBillId:
           recurringBill.id,
 
@@ -218,9 +240,10 @@ export default async function NewExpensePage({
         category:
           recurringBill.category,
 
-        amount: String(
-          recurringBill.amount
-        ),
+        amount:
+          String(
+            recurringBill.amount
+          ),
 
         paidBy:
           recurringBill.paid_by,
@@ -235,11 +258,14 @@ export default async function NewExpensePage({
         notes:
           recurringBill.notes ||
           "",
+
+        isItemized:
+          false,
       };
     }
   }
 
-    // =========================================
+  // =========================================
   // OPTIONAL DUPLICATE EXPENSE PREFILL
   // =========================================
 
@@ -259,7 +285,8 @@ export default async function NewExpensePage({
         amount,
         paid_by,
         split_method,
-        notes
+        notes,
+        is_itemized
         `
       )
       .eq(
@@ -273,132 +300,290 @@ export default async function NewExpensePage({
       .maybeSingle();
 
     if (sourceExpense) {
-      const {
-        data: sourceSplitsData,
-      } = await supabase
-        .from(
-          "expense_splits"
-        )
-        .select(
-          `
-          member_id,
-          amount_owed
-          `
-        )
-        .eq(
-          "expense_id",
-          sourceExpense.id
-        );
+      // =====================================
+      // ITEMIZED DUPLICATE
+      // =====================================
 
-      const sourceSplits =
-        sourceSplitsData ?? [];
-
-      const participantIds =
-        sourceSplits.map(
-          (split) =>
-            split.member_id
-        );
-
-      const splitValues: Record<
-        string,
-        string
-      > = {};
-
-      const totalAmount =
-        Number(
-          sourceExpense.amount
-        );
-
-      for (
-        const split of sourceSplits
+      if (
+        sourceExpense.is_itemized
       ) {
-        const splitAmount =
-          Number(
-            split.amount_owed
+        const {
+          data: itemsData,
+        } = await supabase
+          .from("expense_items")
+          .select(
+            `
+            id,
+            name,
+            quantity,
+            total_amount,
+            sort_order
+            `
+          )
+          .eq(
+            "expense_id",
+            sourceExpense.id
+          )
+          .order(
+            "sort_order"
           );
 
-        if (
-          sourceExpense.split_method ===
-          "exact"
-        ) {
-          splitValues[
-            split.member_id
-          ] =
-            splitAmount.toFixed(
-              2
-            );
-        }
+        const items =
+          itemsData ?? [];
+
+        const itemIds =
+          items.map(
+            (item) =>
+              item.id
+          );
+
+        let itemSplits: {
+          item_id: string;
+          member_id: string;
+        }[] = [];
 
         if (
-          sourceExpense.split_method ===
-          "percentage"
+          itemIds.length > 0
         ) {
-          const percentage =
-            totalAmount > 0
-              ? (
-                  splitAmount /
-                  totalAmount
-                ) *
-                100
-              : 0;
-
-          splitValues[
-            split.member_id
-          ] =
-            percentage.toFixed(
-              6
+          const {
+            data:
+              itemSplitsData,
+          } = await supabase
+            .from(
+              "expense_item_splits"
+            )
+            .select(
+              `
+              item_id,
+              member_id
+              `
+            )
+            .in(
+              "item_id",
+              itemIds
             );
+
+          itemSplits =
+            itemSplitsData ??
+            [];
         }
 
-        if (
-          sourceExpense.split_method ===
-          "shares"
-        ) {
-          /*
-           * Expense rows only store the final
-           * amount owed, not the original share
-           * numbers. Using those amounts as
-           * relative shares preserves the same
-           * proportions when duplicated.
-           */
-          splitValues[
-            split.member_id
-          ] =
-            splitAmount.toFixed(
-              2
-            );
-        }
+        const itemizedItems =
+          items.map(
+            (item) => ({
+              name:
+                item.name,
+
+              quantity:
+                String(
+                  item.quantity
+                ),
+
+              totalAmount:
+                Number(
+                  item.total_amount
+                ).toFixed(
+                  2
+                ),
+
+              memberIds:
+                itemSplits
+                  .filter(
+                    (split) =>
+                      split.item_id ===
+                      item.id
+                  )
+                  .map(
+                    (split) =>
+                      split.member_id
+                  ),
+            })
+          );
+
+        const participantIds =
+          Array.from(
+            new Set(
+              itemizedItems.flatMap(
+                (item) =>
+                  item.memberIds
+              )
+            )
+          );
+
+        expensePrefill = {
+          source:
+            "duplicate",
+
+          title:
+            sourceExpense.title,
+
+          category:
+            sourceExpense.category,
+
+          amount:
+            String(
+              sourceExpense.amount
+            ),
+
+          paidBy:
+            sourceExpense.paid_by,
+
+          splitMethod:
+            "exact",
+
+          participantIds,
+
+          splitValues: {},
+
+          notes:
+            sourceExpense.notes ||
+            "",
+
+          isItemized:
+            true,
+
+          itemizedItems,
+        };
       }
 
-      expensePrefill = {
-        source:
-          "duplicate",
+      // =====================================
+      // NORMAL DUPLICATE
+      // =====================================
 
-        title:
-          sourceExpense.title,
+      else {
+        const {
+          data:
+            sourceSplitsData,
+        } = await supabase
+          .from(
+            "expense_splits"
+          )
+          .select(
+            `
+            member_id,
+            amount_owed
+            `
+          )
+          .eq(
+            "expense_id",
+            sourceExpense.id
+          );
 
-        category:
-          sourceExpense.category,
+        const sourceSplits =
+          sourceSplitsData ??
+          [];
 
-        amount:
-          String(
+        const participantIds =
+          sourceSplits.map(
+            (split) =>
+              split.member_id
+          );
+
+        const splitValues:
+          Record<
+            string,
+            string
+          > = {};
+
+        const totalAmount =
+          Number(
             sourceExpense.amount
-          ),
+          );
 
-        paidBy:
-          sourceExpense.paid_by,
+        for (
+          const split of
+            sourceSplits
+        ) {
+          const splitAmount =
+            Number(
+              split.amount_owed
+            );
 
-        splitMethod:
-          sourceExpense.split_method,
+          if (
+            sourceExpense.split_method ===
+            "exact"
+          ) {
+            splitValues[
+              split.member_id
+            ] =
+              splitAmount.toFixed(
+                2
+              );
+          }
 
-        participantIds,
+          if (
+            sourceExpense.split_method ===
+            "percentage"
+          ) {
+            const percentage =
+              totalAmount > 0
+                ? (
+                    splitAmount /
+                    totalAmount
+                  ) *
+                  100
+                : 0;
 
-        splitValues,
+            splitValues[
+              split.member_id
+            ] =
+              percentage.toFixed(
+                6
+              );
+          }
 
-        notes:
-          sourceExpense.notes ||
-          "",
-      };
+          if (
+            sourceExpense.split_method ===
+            "shares"
+          ) {
+            /*
+             * Expense rows store final amounts,
+             * not the original share values.
+             * Reusing final amounts as relative
+             * shares preserves the same ratio.
+             */
+            splitValues[
+              split.member_id
+            ] =
+              splitAmount.toFixed(
+                2
+              );
+          }
+        }
+
+        expensePrefill = {
+          source:
+            "duplicate",
+
+          title:
+            sourceExpense.title,
+
+          category:
+            sourceExpense.category,
+
+          amount:
+            String(
+              sourceExpense.amount
+            ),
+
+          paidBy:
+            sourceExpense.paid_by,
+
+          splitMethod:
+            sourceExpense.split_method,
+
+          participantIds,
+
+          splitValues,
+
+          notes:
+            sourceExpense.notes ||
+            "",
+
+          isItemized:
+            false,
+        };
+      }
     }
   }
 
@@ -410,16 +595,12 @@ export default async function NewExpensePage({
     <main className="min-h-screen bg-[var(--background)] px-5 pb-8 pt-7 text-[var(--text-primary)]">
       <div className="mx-auto max-w-md pb-28">
 
-        {/* BACK */}
-
         <Link
           href={`/house/${id}/expenses`}
           className="inline-flex items-center gap-1 text-sm text-[var(--text-muted)] transition hover:text-[var(--text-secondary)]"
         >
           ← Back
         </Link>
-
-        {/* HEADER */}
 
         <header className="mt-5">
           <p className="text-[12px] font-medium text-[var(--text-muted)]">
@@ -434,8 +615,6 @@ export default async function NewExpensePage({
             Add a household cost and choose how it should be split.
           </p>
         </header>
-
-               {/* PREFILL NOTICE */}
 
         {expensePrefill && (
           <div
@@ -457,6 +636,8 @@ export default async function NewExpensePage({
               {expensePrefill.source ===
               "recurring"
                 ? "Filled from recurring bill"
+                : expensePrefill.isItemized
+                ? "Duplicating an itemized expense"
                 : "Duplicating an expense"}
             </p>
 
@@ -464,23 +645,30 @@ export default async function NewExpensePage({
               {expensePrefill.source ===
               "recurring"
                 ? "Review the amount and split before saving the actual expense."
+                : expensePrefill.isItemized
+                ? "The items and roommate assignments were copied. The date is set to today and the original receipt and comments are not copied."
                 : "The details and split were copied. The date is set to today and the original receipt and comments are not copied."}
             </p>
           </div>
         )}
 
-        {/* FORM */}
-
         <ExpenseForm
-          houseId={id}
-          members={members}
-          customCategories={
-            customCategories
-          }
-          prefill={
-            expensePrefill
-          }
-        />
+  key={
+    query.duplicate
+      ? `duplicate-${query.duplicate}`
+      : query.recurring
+      ? `recurring-${query.recurring}`
+      : "new-expense"
+  }
+  houseId={id}
+  members={members}
+  customCategories={
+    customCategories
+  }
+  prefill={
+    expensePrefill
+  }
+/>
 
         <BottomNav
           houseId={id}
