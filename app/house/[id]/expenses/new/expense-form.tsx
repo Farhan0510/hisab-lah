@@ -303,21 +303,19 @@ const [
         "Receipt scanned"
       );
     } catch (error) {
-      console.error(
-        "Receipt OCR failed:",
-        error
-      );
+  console.error(
+    "Receipt OCR failed:",
+    error
+  );
 
-      setOcrResult(null);
+  setOcrResult(null);
 
-      setOcrStatus(
-        "Could not read receipt automatically"
-      );
-    } finally {
-      setScanningReceipt(
-        false
-      );
-    }
+  setOcrStatus(
+    error instanceof Error
+      ? error.message
+      : "Could not read receipt automatically"
+  );
+}
   }
 
   function applyOcrSuggestions() {
@@ -2055,6 +2053,20 @@ onChange={(e) =>
     </div>
   </div>
 )}
+
+{!scanningReceipt &&
+  !ocrResult &&
+  ocrStatus && (
+    <div className="mt-4 rounded-[14px] border border-[var(--danger)]/25 bg-[var(--danger-soft)] px-4 py-3">
+      <p className="text-xs font-semibold text-[var(--danger)]">
+        Smart scan failed
+      </p>
+
+      <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
+        {ocrStatus}
+      </p>
+    </div>
+  )}
 
 {ocrResult &&
   !scanningReceipt && (
