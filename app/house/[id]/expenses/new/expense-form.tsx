@@ -248,42 +248,56 @@ const [
 
 
   async function runReceiptOcr(
-    file: File
+  file: File
+) {
+  const supportedOcrTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+  ];
+
+  if (
+    !supportedOcrTypes.includes(
+      file.type
+    )
   ) {
-    const supportedOcrTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-    ];
+    setOcrResult(null);
 
-    if (
-      !supportedOcrTypes.includes(
-        file.type
-      )
-    ) {
-      setOcrResult(null);
-
-      setReceiptInfo(
-        "Receipt attached. Smart scan currently works best with JPG, PNG or WebP images."
-      );
-
-      return;
-    }
-
-    setScanningReceipt(true);
-    setOcrProgress(0);
-    setOcrStatus(
-      "Preparing smart scan..."
+    setReceiptInfo(
+      "Receipt attached. Smart scan currently works best with JPG, PNG or WebP images."
     );
 
-    try {
-      const result =
-        await scanReceipt(
-          file,
-          (
-            progress,
-            status
-          ) => {
+    return;
+  }
+
+  /*
+   * Always reset scan state
+   * before starting a new OCR request.
+   */
+  setScanningReceipt(true);
+  setOcrResult(null);
+  setOcrProgress(0);
+
+  setOcrStatus(
+    "Preparing smart scan..."
+  );
+
+  try {
+    const result =
+      await scanReceipt(
+        file,
+        (
+          progress,
+          status
+        ) => {
+          /*
+           * Don't let the library's final
+           * 100% callback control the
+           * completed UI state.
+           */
+          if (
+            progress < 100
+          ) {
             setOcrProgress(
               progress
             );
@@ -292,31 +306,57 @@ const [
               status
             );
           }
-        );
-
-      setOcrResult(
-        result
+        }
       );
 
-      setOcrProgress(100);
-      setOcrStatus(
-        "Receipt scanned"
-      );
-    } catch (error) {
-  console.error(
-    "Receipt OCR failed:",
-    error
-  );
+    /*
+     * OCR + parsing has now actually
+     * returned successfully.
+     */
+    setOcrResult(
+      result
+    );
 
-  setOcrResult(null);
+    setOcrProgress(
+      100
+    );
 
-  setOcrStatus(
-    error instanceof Error
-      ? error.message
-      : "Could not read receipt automatically"
-  );
-}
+    setOcrStatus(
+      "Receipt scanned"
+    );
+
+    /*
+     * Explicitly leave scanning state
+     * after the result has been received.
+     */
+    setScanningReceipt(
+      false
+    );
+  } catch (error) {
+    console.error(
+      "Receipt OCR failed:",
+      error
+    );
+
+    setOcrResult(
+      null
+    );
+
+    setOcrProgress(
+      0
+    );
+
+    setOcrStatus(
+      error instanceof Error
+        ? error.message
+        : "Could not read receipt automatically"
+    );
+
+    setScanningReceipt(
+      false
+    );
   }
+}
 
   function applyOcrSuggestions() {
     if (!ocrResult) {

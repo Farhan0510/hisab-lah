@@ -145,10 +145,7 @@ export async function scanReceipt(
       receiptType,
     });
 
-  onProgress?.(
-    100,
-    "Receipt scanned"
-  );
+  
 
   return {
     rawText,
