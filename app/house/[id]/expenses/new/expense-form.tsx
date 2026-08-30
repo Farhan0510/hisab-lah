@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   useActionState,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -13,6 +14,12 @@ import {
   scanReceipt,
   type ReceiptOcrResult,
 } from "@/lib/receipt-ocr";
+
+import {
+  prepareReceiptImage,
+} from "@/lib/receipt-image";
+
+import { useRouter } from "next/navigation";
 
 type Member = {
   id: string;
@@ -173,6 +180,17 @@ export default function ExpenseForm({
     prefill?.splitValues || {}
   );
 
+const router = useRouter();
+
+  const detailsSectionRef =
+  useRef<HTMLElement | null>(
+    null
+  );
+
+const itemsSectionRef =
+  useRef<HTMLElement | null>(
+    null
+  );
 
   const initialIsItemized =
   prefill?.isItemized === true;
@@ -227,163 +245,6 @@ const [
     boundAction,
     initialExpenseState
   );
-
-  async function compressReceipt(
-    file: File
-  ): Promise<File> {
-    const supportedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-    ];
-
-    if (
-      !supportedTypes.includes(
-        file.type
-      )
-    ) {
-      return file;
-    }
-
-    const imageUrl =
-      URL.createObjectURL(file);
-
-    try {
-      const image =
-        new Image();
-
-      await new Promise<void>(
-        (
-          resolve,
-          reject
-        ) => {
-          image.onload = () =>
-            resolve();
-
-          image.onerror =
-            () =>
-              reject(
-                new Error(
-                  "Could not read image"
-                )
-              );
-
-          image.src =
-            imageUrl;
-        }
-      );
-
-      const maxDimension =
-        1600;
-
-      let width =
-        image.width;
-
-      let height =
-        image.height;
-
-      if (
-        width >
-        maxDimension ||
-        height >
-        maxDimension
-      ) {
-        const scale =
-          Math.min(
-            maxDimension /
-            width,
-            maxDimension /
-            height
-          );
-
-        width = Math.round(
-          width * scale
-        );
-
-        height = Math.round(
-          height * scale
-        );
-      }
-
-      const canvas =
-        document.createElement(
-          "canvas"
-        );
-
-      canvas.width = width;
-      canvas.height = height;
-
-      const context =
-        canvas.getContext(
-          "2d"
-        );
-
-      if (!context) {
-        return file;
-      }
-
-      context.fillStyle =
-        "#ffffff";
-
-      context.fillRect(
-        0,
-        0,
-        width,
-        height
-      );
-
-      context.drawImage(
-        image,
-        0,
-        0,
-        width,
-        height
-      );
-
-      const blob =
-        await new Promise<
-          Blob | null
-        >((resolve) => {
-          canvas.toBlob(
-            resolve,
-            "image/jpeg",
-            0.82
-          );
-        });
-
-      if (!blob) {
-        return file;
-      }
-
-      if (
-        blob.size >= file.size
-      ) {
-        return file;
-      }
-
-      const baseName =
-        file.name.replace(
-          /\.[^.]+$/,
-          ""
-        ) || "receipt";
-
-      return new File(
-        [blob],
-        `${baseName}.jpg`,
-        {
-          type:
-            "image/jpeg",
-          lastModified:
-            Date.now(),
-        }
-      );
-    } finally {
-      URL.revokeObjectURL(
-        imageUrl
-      );
-    }
-  }
-
 
 
   async function runReceiptOcr(
@@ -487,7 +348,160 @@ const [
         ocrResult.date
       );
     }
+
+    window.setTimeout(
+  () => {
+    detailsSectionRef.current?.scrollIntoView(
+      {
+        behavior:
+          "smooth",
+        block:
+          "start",
+      }
+    );
+  },
+  50
+);
   }
+
+
+  function importReceiptToGroceries() {
+  if (
+    !ocrResult ||
+    ocrResult.items.length === 0
+  ) {
+    return;
+  }
+
+  const payload = {
+    title:
+      ocrResult.title
+        ? `${ocrResult.title} groceries`
+        : "Receipt groceries",
+
+    date:
+      ocrResult.date || "",
+
+    items:
+      ocrResult.items
+        .filter(
+          (item) =>
+            item.name.trim() &&
+            item.total !== null
+        )
+        .map(
+          (item) => ({
+            name:
+              item.name.trim(),
+
+            quantity:
+              item.quantity || 1,
+
+            amount:
+              item.total ?? 0,
+          })
+        ),
+  };
+
+  if (
+    payload.items.length === 0
+  ) {
+    return;
+  }
+
+  sessionStorage.setItem(
+    "hisab-lah-receipt-grocery-import",
+    JSON.stringify(
+      payload
+    )
+  );
+
+  router.push(
+    `/house/${houseId}/groceries/new?fromReceipt=1`
+  );
+}
+
+  function useDetectedItems() {
+  if (
+    !ocrResult ||
+    ocrResult.items.length === 0
+  ) {
+    return;
+  }
+
+  // Apply the reliable receipt-level fields too.
+  if (ocrResult.title) {
+    setTitle(
+      ocrResult.title
+    );
+  }
+
+  if (ocrResult.amount) {
+    setAmount(
+      ocrResult.amount
+    );
+  }
+
+  if (ocrResult.category) {
+    setCategory(
+      ocrResult.category
+    );
+  }
+
+  if (ocrResult.date) {
+    setExpenseDate(
+      ocrResult.date
+    );
+  }
+
+  const importedItems: ItemizedItem[] =
+    ocrResult.items.map(
+      (item, index) => ({
+        id: `ocr-${Date.now()}-${index}`,
+
+        name:
+          item.name,
+
+        quantity:
+          String(
+            item.quantity || 1
+          ),
+
+        totalAmount:
+          item.total !== null
+            ? item.total.toFixed(2)
+            : "",
+
+        // Start shared by everyone.
+        // User can edit this in the existing item review UI.
+        memberIds:
+          members.map(
+            (member) =>
+              member.id
+          ),
+      })
+    );
+
+  setItemizedItems(
+    importedItems
+  );
+
+  setIsItemized(true);
+
+  window.setTimeout(
+  () => {
+    itemsSectionRef.current?.scrollIntoView(
+      {
+        behavior:
+          "smooth",
+        block:
+          "start",
+      }
+    );
+  },
+  100
+);
+}
 
   async function handleReceiptChange(
     event: React.ChangeEvent<HTMLInputElement>
@@ -538,61 +552,65 @@ setOcrStatus("");
     );
 
     try {
-      const compressedFile =
-        await compressReceipt(
-          file
-        );
+      const prepared =
+  await prepareReceiptImage(
+    file
+  );
 
-      if (
-        compressedFile.size >
-        maxUploadBytes
-      ) {
-        setReceiptInfo(
-          "Receipt is still over 10 MB after compression. Choose a smaller image."
-        );
+const preparedFile =
+  prepared.file;
 
-        input.value = "";
-        return;
-      }
+if (
+  preparedFile.size >
+  maxUploadBytes
+) {
+  setReceiptInfo(
+    "Receipt is still over 10 MB after processing. Choose a smaller image."
+  );
 
-      const dataTransfer =
-        new DataTransfer();
+  input.value = "";
+  return;
+}
 
-      dataTransfer.items.add(
-        compressedFile
-      );
+const dataTransfer =
+  new DataTransfer();
 
-      input.files =
-        dataTransfer.files;
+dataTransfer.items.add(
+  preparedFile
+);
+
+input.files =
+  dataTransfer.files;
+
 
       const originalMB = (
-        file.size /
-        1024 /
-        1024
-      ).toFixed(2);
+  prepared.originalBytes /
+  1024 /
+  1024
+).toFixed(2);
 
-      const finalMB = (
-        compressedFile.size /
-        1024 /
-        1024
-      ).toFixed(2);
+const finalMB = (
+  prepared.finalBytes /
+  1024 /
+  1024
+).toFixed(2);
 
-      if (
-        compressedFile.size <
-        file.size
-      ) {
-        setReceiptInfo(
-          `${compressedFile.name} • ${originalMB} MB → ${finalMB} MB`
-        );
-      } else {
-        setReceiptInfo(
-          `${file.name} • ${originalMB} MB`
-        );
-      }
+if (
+  prepared.finalBytes <
+  prepared.originalBytes
+) {
+  setReceiptInfo(
+    `${preparedFile.name} • ${originalMB} MB → ${finalMB} MB`
+  );
+} else {
+  setReceiptInfo(
+    `${preparedFile.name} • ${finalMB} MB`
+  );
+}
 
-      await runReceiptOcr(
-        compressedFile
-      );
+await runReceiptOcr(
+  preparedFile
+);
     } catch {
       setReceiptInfo(
         `${file.name} • Using original image`
@@ -1023,7 +1041,10 @@ function selectOnlyPayer(
 
       {/* DETAILS */}
 
-      <section className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <section
+  ref={detailsSectionRef}
+  className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4"
+>
         <p className="mb-4 text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
           Expense details
         </p>
@@ -1276,7 +1297,10 @@ onChange={(e) =>
       {/* ITEMIZED SPLIT */}
 
       {isItemized && (
-        <section className="space-y-3">
+  <section
+    ref={itemsSectionRef}
+    className="space-y-3"
+  >
           <div className="flex items-end justify-between gap-3">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
@@ -2086,18 +2110,87 @@ onChange={(e) =>
             }
           />
         )}
+
+        {ocrResult.receiptType ===
+  "payment_slip" && (
+    <OcrSuggestionRow
+      label="Receipt type"
+      value="Payment slip"
+    />
+)}
+
+{ocrResult.items.length > 0 && (
+  <OcrSuggestionRow
+    label="Items"
+    value={`${ocrResult.items.length} detected`}
+  />
+)}
       </div>
 
-      <button
-        type="button"
-        onClick={
-          applyOcrSuggestions
-        }
-        className="mt-4 w-full rounded-[12px] bg-[var(--accent)] py-3 text-xs font-semibold text-[#0b0c0e]"
-      >
-        Use detected details
-      </button>
+    {ocrResult.warnings.length >
+  0 && (
+  <div className="mt-3 rounded-[12px] border border-[var(--warning)]/25 bg-[var(--warning-soft)] px-3 py-2.5">
+    <p className="text-[11px] font-semibold text-[var(--warning)]">
+      Review needed
+    </p>
 
+    <div className="mt-1.5 space-y-1">
+      {ocrResult.warnings.map(
+        (
+          warning,
+          index
+        ) => (
+          <p
+            key={`${warning}-${index}`}
+            className="text-[10px] leading-4 text-[var(--text-secondary)]"
+          >
+            • {warning}
+          </p>
+        )
+      )}
+    </div>
+  </div>
+)}
+
+<button
+  type="button"
+  onClick={
+    applyOcrSuggestions
+  }
+  className="mt-4 w-full rounded-[12px] bg-[var(--accent)] py-3 text-xs font-semibold text-[#0b0c0e]"
+>
+  Use detected details
+</button>
+
+{ocrResult.items.length >
+  0 &&
+  ocrResult.receiptType !==
+    "payment_slip" && (
+    <button
+      type="button"
+      onClick={
+        useDetectedItems
+      }
+      className="mt-2 w-full rounded-[12px] border border-[var(--accent)]/35 bg-[var(--background)] py-3 text-xs font-semibold text-[var(--accent)] transition hover:bg-[var(--surface-hover)]"
+    >
+      Use {ocrResult.items.length} detected items
+    </button>
+  )}
+
+{ocrResult.items.length >
+  0 &&
+  ocrResult.receiptType !==
+    "payment_slip" && (
+    <button
+      type="button"
+      onClick={
+        importReceiptToGroceries
+      }
+      className="mt-2 w-full rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] py-3 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+    >
+      Import items to Groceries
+    </button>
+  )}
       <p className="mt-2 text-center text-[10px] leading-4 text-[var(--text-muted)]">
         Check the detected details before saving.
       </p>

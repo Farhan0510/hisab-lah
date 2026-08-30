@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createGroceryRun } from "./actions";
 import GroceryMemberSelector from "../grocery-member-selector";
+import ReceiptImportPrefill from "./receipt-import-prefill";
 
 function malaysiaDateInputValue() {
   const parts =
@@ -199,46 +200,11 @@ export default async function NewGroceryRunPage({
           action={action}
           className="mt-6 space-y-6"
         >
-          {/* BASICS */}
-
-          <section className="overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
-            <div className="p-4">
-              <label
-                htmlFor="title"
-                className="text-xs font-medium text-[var(--text-muted)]"
-              >
-                Grocery run name
-              </label>
-
-              <input
-                id="title"
-                name="title"
-                type="text"
-                required
-                maxLength={120}
-                placeholder="e.g. Lotus's weekly groceries"
-                className="mt-2 w-full rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-3 text-sm outline-none transition placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
-              />
-            </div>
-
-            <div className="border-t border-[var(--border)] p-4">
-              <label
-                htmlFor="shoppingDate"
-                className="text-xs font-medium text-[var(--text-muted)]"
-              >
-                Shopping date
-              </label>
-
-              <input
-                id="shoppingDate"
-                name="shoppingDate"
-                type="date"
-                required
-                defaultValue={today}
-                className="mt-2 w-full rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-3 text-sm outline-none transition focus:border-[var(--accent)]"
-              />
-            </div>
-          </section>
+          <ReceiptImportPrefill
+  defaultTitle=""
+  defaultDate={today}
+/>
+        
 
           {/* PARTICIPANTS */}
 

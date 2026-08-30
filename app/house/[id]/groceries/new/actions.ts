@@ -87,6 +87,67 @@ export async function createGroceryRun(
     ),
   ];
 
+  type ImportedGroceryItem = {
+  name: string;
+  quantity: number;
+  amount: number;
+};
+
+let importedItems: ImportedGroceryItem[] = [];
+
+const rawImportedItems =
+  String(
+    formData.get("ocrItems") ?? ""
+  ).trim();
+
+if (rawImportedItems) {
+  try {
+    const parsed =
+      JSON.parse(
+        rawImportedItems
+      );
+
+    if (Array.isArray(parsed)) {
+      importedItems =
+        parsed
+          .map((item) => ({
+            name: String(
+              item?.name ?? ""
+            ).trim(),
+
+            quantity:
+              Number(
+                item?.quantity
+              ),
+
+            amount:
+              Number(
+                item?.amount
+              ),
+          }))
+          .filter(
+            (item) =>
+              item.name.length > 0 &&
+              item.name.length <= 160 &&
+              Number.isFinite(
+                item.quantity
+              ) &&
+              item.quantity > 0 &&
+              Number.isFinite(
+                item.amount
+              ) &&
+              item.amount >= 0
+          )
+          .slice(
+            0,
+            100
+          );
+    }
+  } catch {
+    importedItems = [];
+  }
+}
+
   if (
     title.length < 1 ||
     title.length > 120
@@ -221,6 +282,117 @@ export async function createGroceryRun(
       "Could not add the selected roommates to the grocery run."
     );
   }
+
+
+// =========================================
+// IMPORT OCR ITEMS
+// =========================================
+
+if (
+  importedItems.length > 0
+) {
+  const {
+    data: createdItems,
+    error: importedItemsError,
+  } = await supabase
+    .from("grocery_items")
+    .insert(
+      importedItems.map(
+        (
+          item,
+          index
+        ) => ({
+          grocery_run_id:
+            groceryRun.id,
+
+          name:
+            item.name,
+
+          quantity:
+            item.quantity,
+
+          amount:
+            Math.round(
+              item.amount * 100
+            ) / 100,
+
+          sort_order:
+            index,
+        })
+      )
+    )
+    .select("id");
+
+  if (
+    importedItemsError ||
+    !createdItems ||
+    createdItems.length !==
+      importedItems.length
+  ) {
+    await supabase
+      .from("grocery_runs")
+      .delete()
+      .eq(
+        "id",
+        groceryRun.id
+      )
+      .eq(
+        "house_id",
+        houseId
+      );
+
+    fail(
+      houseId,
+      "Could not import the detected receipt items."
+    );
+  }
+
+  const assignmentRows =
+    createdItems.flatMap(
+      (item) =>
+        memberIds.map(
+          (memberId) => ({
+            grocery_item_id:
+              item.id,
+
+            member_id:
+              memberId,
+          })
+        )
+    );
+
+  const {
+    error:
+      importedAssignmentsError,
+  } = await supabase
+    .from(
+      "grocery_item_members"
+    )
+    .insert(
+      assignmentRows
+    );
+
+  if (
+    importedAssignmentsError
+  ) {
+    await supabase
+      .from("grocery_runs")
+      .delete()
+      .eq(
+        "id",
+        groceryRun.id
+      )
+      .eq(
+        "house_id",
+        houseId
+      );
+
+    fail(
+      houseId,
+      "Could not assign the imported grocery items."
+    );
+  }
+}
 
   // =========================================
   // OPEN RUN

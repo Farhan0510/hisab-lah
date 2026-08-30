@@ -1,4 +1,8 @@
-import { createWorker } from "tesseract.js";
+import {
+  parseReceiptText,
+  type ParsedReceiptItem,
+  type ReceiptOcrLine,
+} from "@/lib/receipt-parser";
 
 export type ReceiptOcrResult = {
   rawText: string;
@@ -9,6 +13,13 @@ export type ReceiptOcrResult = {
   category: string;
 
   confidence: number;
+
+  items: ParsedReceiptItem[];
+  warnings: string[];
+
+  receiptType:
+    | "purchase"
+    | "payment_slip";
 };
 
 type OcrProgressCallback = (
@@ -16,484 +27,230 @@ type OcrProgressCallback = (
   status: string
 ) => void;
 
-// =========================================
-// MAIN OCR
-// =========================================
+type ReceiptOcrApiResponse = {
+  ok?: boolean;
+  text?: string;
+  characters?: number;
+  provider?: string;
+  lines?: ReceiptOcrLine[];
+  error?: string;
+};
+
+/* =========================================================
+   MAIN OCR
+========================================================= */
 
 export async function scanReceipt(
   file: File,
   onProgress?: OcrProgressCallback
 ): Promise<ReceiptOcrResult> {
-  const worker = await createWorker("eng", 1, {
-    logger(message) {
-      if (
-        message.status ===
-          "recognizing text" &&
-        typeof message.progress ===
-          "number"
-      ) {
-        onProgress?.(
-          Math.round(
-            message.progress * 100
-          ),
-          "Reading receipt..."
-        );
-      } else {
-        onProgress?.(
-          0,
-          formatStatus(
-            message.status
-          )
-        );
+  onProgress?.(
+    10,
+    "Preparing receipt..."
+  );
+
+  const formData =
+    new FormData();
+
+  formData.append(
+    "file",
+    file
+  );
+
+  onProgress?.(
+    30,
+    "Sending receipt for smart scan..."
+  );
+
+  const response =
+    await fetch(
+      "/api/receipt-ocr",
+      {
+        method: "POST",
+        body: formData,
       }
-    },
-  });
+    );
+
+  onProgress?.(
+    70,
+    "Reading receipt..."
+  );
+
+  let data:
+    | ReceiptOcrApiResponse
+    | null = null;
 
   try {
-    const result =
-      await worker.recognize(
-        file
-      );
-
-    const text =
-      result.data.text || "";
-
-    return {
-      rawText: text,
-
-      title:
-        detectMerchant(text),
-
-      amount:
-        detectAmount(text),
-
-      date:
-        detectDate(text),
-
-      category:
-        detectCategory(text),
-
-      confidence:
-        Math.round(
-          result.data.confidence ||
-            0
-        ),
-    };
-  } finally {
-    await worker.terminate();
-  }
-}
-
-// =========================================
-// MERCHANT / TITLE
-// =========================================
-
-function detectMerchant(
-  text: string
-) {
-  const lines = cleanLines(
-    text
-  );
-
-  const ignoredPatterns = [
-    /^receipt$/i,
-    /^invoice$/i,
-    /^tax invoice$/i,
-    /^cash receipt$/i,
-    /^official receipt$/i,
-
-    /^tel/i,
-    /^phone/i,
-    /^fax/i,
-
-    /^gst/i,
-    /^sst/i,
-
-    /^date/i,
-    /^time/i,
-
-    /^cashier/i,
-    /^table/i,
-    /^order/i,
-    /^receipt no/i,
-    /^invoice no/i,
-
-    /^\d+$/,
-  ];
-
-  const candidate =
-    lines.find((line) => {
-      if (
-        line.length < 3 ||
-        line.length > 60
-      ) {
-        return false;
-      }
-
-      if (
-        ignoredPatterns.some(
-          (pattern) =>
-            pattern.test(line)
-        )
-      ) {
-        return false;
-      }
-
-      // Avoid treating prices as merchant names.
-      if (
-        /^RM\s*[\d.,]+$/i.test(
-          line
-        )
-      ) {
-        return false;
-      }
-
-      if (
-        /^[\d\s.,:/-]+$/.test(
-          line
-        )
-      ) {
-        return false;
-      }
-
-      return /[a-z]/i.test(
-        line
-      );
-    });
-
-  if (!candidate) {
-    return "";
+    data =
+      (await response.json()) as ReceiptOcrApiResponse;
+  } catch {
+    data = null;
   }
 
-  return titleCase(
-    candidate
-      .replace(
-        /[^a-z0-9 &'().-]/gi,
-        " "
-      )
-      .replace(
-        /\s+/g,
-        " "
-      )
-      .trim()
-  );
-}
-
-// =========================================
-// AMOUNT
-// =========================================
-
-function detectAmount(
-  text: string
-) {
-  const lines =
-    cleanLines(text);
-
-  /*
-   * Highest priority:
-   *
-   * GRAND TOTAL
-   * TOTAL
-   * AMOUNT DUE
-   * NET TOTAL
-   * BALANCE DUE
-   */
-
-  const priorityPatterns = [
-    /\bgrand\s*total\b/i,
-    /\bamount\s*due\b/i,
-    /\bbalance\s*due\b/i,
-    /\bnet\s*total\b/i,
-    /\btotal\s*amount\b/i,
-    /\btotal\b/i,
-  ];
-
-  for (const pattern of priorityPatterns) {
-    const matchingLines =
-      lines.filter((line) =>
-        pattern.test(line)
-      );
-
-    for (
-      let index =
-        matchingLines.length -
-        1;
-      index >= 0;
-      index--
-    ) {
-      const amount =
-        extractLargestAmount(
-          matchingLines[index]
-        );
-
-      if (amount) {
-        return amount;
-      }
-    }
-  }
-
-  /*
-   * Fallback:
-   * inspect all RM values and return
-   * the largest reasonable amount.
-   */
-
-  const rmMatches =
-    Array.from(
-      text.matchAll(
-        /\bRM\s*([0-9]+(?:[.,][0-9]{1,2})?)/gi
-      )
-    );
-
-  const amounts =
-    rmMatches
-      .map((match) =>
-        normalizeAmount(
-          match[1]
-        )
-      )
-      .filter(
-        (
-          value
-        ): value is number =>
-          value !== null &&
-          value > 0 &&
-          value <
-            1_000_000
-      );
-
-  if (amounts.length > 0) {
-    return Math.max(
-      ...amounts
-    ).toFixed(2);
-  }
-
-  return "";
-}
-
-function extractLargestAmount(
-  line: string
-) {
-  const matches =
-    Array.from(
-      line.matchAll(
-        /(?:RM\s*)?([0-9]+(?:[.,][0-9]{1,2}))/gi
-      )
-    );
-
-  const amounts =
-    matches
-      .map((match) =>
-        normalizeAmount(
-          match[1]
-        )
-      )
-      .filter(
-        (
-          value
-        ): value is number =>
-          value !== null &&
-          value > 0 &&
-          value <
-            1_000_000
-      );
-
-  if (amounts.length === 0) {
-    return "";
-  }
-
-  return Math.max(
-    ...amounts
-  ).toFixed(2);
-}
-
-function normalizeAmount(
-  value: string
-): number | null {
-  let cleaned =
-    value.trim();
-
-  // 1,234.56
   if (
-    cleaned.includes(",") &&
-    cleaned.includes(".")
+    !response.ok ||
+    !data?.ok
   ) {
-    cleaned =
-      cleaned.replace(
-        /,/g,
-        ""
-      );
-  } else if (
-    cleaned.includes(",")
-  ) {
-    // Malaysian receipts may OCR decimal comma.
-    const parts =
-      cleaned.split(",");
-
-    if (
-      parts.at(-1)
-        ?.length === 2
-    ) {
-      cleaned =
-        cleaned.replace(
-          ",",
-          "."
-        );
-    } else {
-      cleaned =
-        cleaned.replace(
-          /,/g,
-          ""
-        );
-    }
+    throw new Error(
+      data?.error ||
+        "Receipt scan failed."
+    );
   }
+
+  const rawText =
+    data.text || "";
+
+  if (
+    !rawText.trim()
+  ) {
+    throw new Error(
+      "No readable text was found on this receipt."
+    );
+  }
+
+  onProgress?.(
+    85,
+    "Understanding receipt..."
+  );
 
   const parsed =
-    Number(cleaned);
+    parseReceiptText(
+      rawText,
+      data.lines ?? []
+    );
 
-  if (
-    !Number.isFinite(
-      parsed
-    )
-  ) {
-    return null;
-  }
+  const receiptType =
+    detectReceiptType(
+      rawText
+    );
 
-  return parsed;
+  const category =
+    detectCategory(
+      rawText,
+      parsed.merchant
+    );
+
+  const confidence =
+    calculateOverallConfidence({
+      merchant:
+        parsed.merchant,
+      date:
+        parsed.date,
+      total:
+        parsed.total,
+      items:
+        parsed.items,
+      warnings:
+        parsed.warnings,
+      receiptType,
+    });
+
+  onProgress?.(
+    100,
+    "Receipt scanned"
+  );
+
+  return {
+    rawText,
+
+    title:
+      parsed.merchant || "",
+
+    amount:
+      parsed.total !== null
+        ? parsed.total.toFixed(
+            2
+          )
+        : "",
+
+    date:
+      parsed.date || "",
+
+    category,
+
+    confidence,
+
+    items:
+      parsed.items,
+
+    warnings:
+      parsed.warnings,
+
+    receiptType,
+  };
 }
 
-// =========================================
-// DATE
-// =========================================
+/* =========================================================
+   RECEIPT TYPE
+========================================================= */
 
-function detectDate(
+function detectReceiptType(
   text: string
-) {
-  const normalized =
-    text.replace(
-      /\s+/g,
-      " "
-    );
+):
+  | "purchase"
+  | "payment_slip" {
+  const upper =
+    text.toUpperCase();
 
-  const numericDates =
-    normalized.matchAll(
-      /\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/g
-    );
+  const paymentSignals = [
+    "CONTACTLESS ENTRY",
+    "APPR CODE",
+    "APPROVAL CODE",
+    "RRN:",
+    "NO PIN REQUIRED",
+    "NO SIGNATURE REQUIRED",
+    "CUSTOMER COPY",
+    "DEBIT MASTERCARD",
+    "CARD ISSUER",
+  ];
 
-  for (const match of numericDates) {
-    const day =
-      Number(match[1]);
-
-    const month =
-      Number(match[2]);
-
-    let year =
-      Number(match[3]);
-
-    if (year < 100) {
-      year += 2000;
-    }
-
-    const result =
-      toDateInputValue(
-        year,
-        month,
-        day
-      );
-
-    if (result) {
-      return result;
-    }
-  }
-
-  // yyyy-mm-dd
-
-  const isoMatch =
-    normalized.match(
-      /\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/
-    );
-
-  if (isoMatch) {
-    const result =
-      toDateInputValue(
-        Number(
-          isoMatch[1]
-        ),
-        Number(
-          isoMatch[2]
-        ),
-        Number(
-          isoMatch[3]
+  const matches =
+    paymentSignals.filter(
+      (signal) =>
+        upper.includes(
+          signal
         )
-      );
+    ).length;
 
-    if (result) {
-      return result;
-    }
-  }
+  const purchaseSignals = [
+    "QTY PRODUCT",
+    "ITEM #",
+    "JENIS BARANG",
+    "KUANTITI",
+    "U.PRICE",
+  ];
 
-  return "";
-}
-
-function toDateInputValue(
-  year: number,
-  month: number,
-  day: number
-) {
-  if (
-    year < 2000 ||
-    year > 2100 ||
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31
-  ) {
-    return "";
-  }
-
-  const date =
-    new Date(
-      year,
-      month - 1,
-      day
+  const hasPurchaseTable =
+    purchaseSignals.some(
+      (signal) =>
+        upper.includes(
+          signal
+        )
     );
 
   if (
-    date.getFullYear() !==
-      year ||
-    date.getMonth() !==
-      month - 1 ||
-    date.getDate() !== day
+    matches >= 3 &&
+    !hasPurchaseTable
   ) {
-    return "";
+    return "payment_slip";
   }
 
-  return [
-    year,
-    String(
-      month
-    ).padStart(
-      2,
-      "0"
-    ),
-    String(
-      day
-    ).padStart(
-      2,
-      "0"
-    ),
-  ].join("-");
+  return "purchase";
 }
 
-// =========================================
-// CATEGORY
-// =========================================
+/* =========================================================
+   CATEGORY
+========================================================= */
 
 function detectCategory(
-  text: string
+  text: string,
+  merchant:
+    | string
+    | null
 ) {
   const value =
-    text.toLowerCase();
+    `${merchant || ""} ${text}`
+      .toLowerCase();
 
   const rules: {
     category: string;
@@ -516,7 +273,6 @@ function detectCategory(
       keywords: [
         "air selangor",
         "water bill",
-        "water",
       ],
     },
 
@@ -527,7 +283,6 @@ function detectCategory(
         "unifi",
         "maxis fibre",
         "time internet",
-        "internet",
         "broadband",
         "wifi",
       ],
@@ -546,6 +301,7 @@ function detectCategory(
         "parking",
         "toll",
         "touch n go",
+        "touch 'n go",
       ],
     },
 
@@ -555,6 +311,7 @@ function detectCategory(
       keywords: [
         "lotus",
         "lotus's",
+        "econsave",
         "aeon",
         "jaya grocer",
         "village grocer",
@@ -611,7 +368,9 @@ function detectCategory(
     },
   ];
 
-  for (const rule of rules) {
+  for (
+    const rule of rules
+  ) {
     if (
       rule.keywords.some(
         (keyword) =>
@@ -627,67 +386,122 @@ function detectCategory(
   return "other";
 }
 
-// =========================================
-// HELPERS
-// =========================================
+/* =========================================================
+   CONFIDENCE
+========================================================= */
 
-function cleanLines(
-  text: string
-) {
-  return text
-    .split(/\r?\n/)
-    .map((line) =>
-      line
-        .replace(
-          /\s+/g,
-          " "
+function calculateOverallConfidence({
+  merchant,
+  date,
+  total,
+  items,
+  warnings,
+  receiptType,
+}: {
+  merchant:
+    | string
+    | null;
+
+  date:
+    | string
+    | null;
+
+  total:
+    | number
+    | null;
+
+  items: ParsedReceiptItem[];
+
+  warnings: string[];
+
+  receiptType:
+    | "purchase"
+    | "payment_slip";
+}) {
+  let score = 0;
+
+  /*
+   * Core fields:
+   * merchant 20
+   * date     20
+   * total    30
+   * items    30
+   */
+
+  if (merchant) {
+    score += 20;
+  }
+
+  if (date) {
+    score += 20;
+  }
+
+  if (
+    total !== null
+  ) {
+    score += 30;
+  }
+
+  if (
+    receiptType ===
+    "payment_slip"
+  ) {
+    /*
+     * Payment slips intentionally
+     * have no purchased item rows.
+     */
+    score += 25;
+  } else if (
+    items.length > 0
+  ) {
+    const averageItemConfidence =
+      items.reduce(
+        (
+          sum,
+          item
+        ) =>
+          sum +
+          item.confidence,
+        0
+      ) /
+      items.length;
+
+    score +=
+      averageItemConfidence *
+      30;
+  }
+
+  const mismatch =
+    warnings.some(
+      (warning) =>
+        warning.includes(
+          "does not match receipt total"
         )
-        .trim()
-    )
-    .filter(Boolean);
-}
-
-function titleCase(
-  value: string
-) {
-  if (!value) {
-    return "";
-  }
-
-  // Preserve names already mostly uppercase,
-  // but make OCR output easier to read.
-
-  return value
-    .toLowerCase()
-    .replace(
-      /\b\w/g,
-      (character) =>
-        character.toUpperCase()
     );
-}
 
-function formatStatus(
-  status: string
-) {
-  if (!status) {
-    return "Preparing scanner...";
+  if (mismatch) {
+    score -= 15;
   }
 
-  if (
-    status.includes(
-      "loading"
+  const reconstructedDate =
+    warnings.some(
+      (warning) =>
+        warning
+          .toLowerCase()
+          .includes(
+            "date was reconstructed"
+          )
+    );
+
+  if (reconstructedDate) {
+    score -= 5;
+  }
+
+  return Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(score)
     )
-  ) {
-    return "Loading scanner...";
-  }
-
-  if (
-    status.includes(
-      "initializing"
-    )
-  ) {
-    return "Preparing scanner...";
-  }
-
-  return "Reading receipt...";
+  );
 }
