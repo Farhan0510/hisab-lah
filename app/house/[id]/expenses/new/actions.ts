@@ -1218,10 +1218,13 @@ if (isItemized) {
       notes,
 
       receipt_url:
-        receiptPath,
+  receiptPath,
 
-      created_by:
-        user.id,
+recurring_bill_id:
+  recurringBillId,
+
+created_by:
+  user.id,
     })
     .select("id")
     .single();

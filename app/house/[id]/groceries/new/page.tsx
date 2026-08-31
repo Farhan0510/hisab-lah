@@ -1,8 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+
 import { createClient } from "@/lib/supabase/server";
-import { createGroceryRun } from "./actions";
+
+import {
+  createGroceryRun,
+} from "./actions";
+
 import GroceryMemberSelector from "../grocery-member-selector";
+
 import ReceiptImportPrefill from "./receipt-import-prefill";
 
 function malaysiaDateInputValue() {
@@ -12,9 +18,12 @@ function malaysiaDateInputValue() {
       {
         timeZone:
           "Asia/Kuala_Lumpur",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
+        year:
+          "numeric",
+        month:
+          "2-digit",
+        day:
+          "2-digit",
       }
     ).formatToParts(
       new Date()
@@ -23,45 +32,25 @@ function malaysiaDateInputValue() {
   const year =
     parts.find(
       (part) =>
-        part.type === "year"
+        part.type ===
+        "year"
     )?.value;
 
   const month =
     parts.find(
       (part) =>
-        part.type === "month"
+        part.type ===
+        "month"
     )?.value;
 
   const day =
     parts.find(
       (part) =>
-        part.type === "day"
+        part.type ===
+        "day"
     )?.value;
 
   return `${year}-${month}-${day}`;
-}
-
-function initials(name: string) {
-  const parts = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-
-  if (parts.length === 0) {
-    return "?";
-  }
-
-  if (parts.length === 1) {
-    return parts[0]
-      .slice(0, 1)
-      .toUpperCase();
-  }
-
-  return `${parts[0][0]}${
-    parts[
-      parts.length - 1
-    ][0]
-  }`.toUpperCase();
 }
 
 export default async function NewGroceryRunPage({
@@ -71,13 +60,21 @@ export default async function NewGroceryRunPage({
   params: Promise<{
     id: string;
   }>;
+
   searchParams: Promise<{
     error?: string;
+    fromReceipt?: string;
   }>;
 }) {
-  const { id } = await params;
+  const { id } =
+    await params;
+
   const query =
     await searchParams;
+
+  const fromReceipt =
+    query.fromReceipt ===
+    "1";
 
   const supabase =
     await createClient();
@@ -88,25 +85,39 @@ export default async function NewGroceryRunPage({
 
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } =
+    await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/login");
+    redirect(
+      "/login"
+    );
   }
 
   // =========================================
   // HOUSE
   // =========================================
 
-  const { data: house } =
+  const {
+    data: house,
+  } =
     await supabase
-      .from("houses")
-      .select("id, name")
-      .eq("id", id)
+      .from(
+        "houses"
+      )
+      .select(
+        "id, name"
+      )
+      .eq(
+        "id",
+        id
+      )
       .single();
 
   if (!house) {
-    redirect("/dashboard");
+    redirect(
+      "/dashboard"
+    );
   }
 
   // =========================================
@@ -114,19 +125,28 @@ export default async function NewGroceryRunPage({
   // =========================================
 
   const {
-    data: membersData,
-  } = await supabase
-    .from("house_members")
-    .select(
-      `
-      id,
-      display_name,
-      user_id,
-      created_at
-      `
-    )
-    .eq("house_id", id)
-    .order("created_at");
+    data:
+      membersData,
+  } =
+    await supabase
+      .from(
+        "house_members"
+      )
+      .select(
+        `
+        id,
+        display_name,
+        user_id,
+        created_at
+        `
+      )
+      .eq(
+        "house_id",
+        id
+      )
+      .order(
+        "created_at"
+      );
 
   const members =
     membersData ?? [];
@@ -139,7 +159,9 @@ export default async function NewGroceryRunPage({
     );
 
   if (!currentMember) {
-    redirect("/dashboard");
+    redirect(
+      "/dashboard"
+    );
   }
 
   const today =
@@ -172,7 +194,9 @@ export default async function NewGroceryRunPage({
 
         <header className="mt-5">
           <p className="text-[12px] font-medium text-[var(--text-muted)]">
-            {house.name}
+            {
+              house.name
+            }
           </p>
 
           <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.035em]">
@@ -180,7 +204,9 @@ export default async function NewGroceryRunPage({
           </h1>
 
           <p className="mt-1 text-sm leading-6 text-[var(--text-muted)]">
-            Pick the roommates involved first. You&apos;ll assign individual items on the next screen.
+            Pick the roommates involved first.
+            You&apos;ll assign individual items on
+            the next screen.
           </p>
         </header>
 
@@ -189,7 +215,9 @@ export default async function NewGroceryRunPage({
         {query.error && (
           <div className="mt-5 rounded-[16px] border border-[var(--danger)]/25 bg-[var(--danger-soft)] px-4 py-3.5">
             <p className="text-sm text-[var(--danger)]">
-              {query.error}
+              {
+                query.error
+              }
             </p>
           </div>
         )}
@@ -197,14 +225,20 @@ export default async function NewGroceryRunPage({
         {/* FORM */}
 
         <form
-          action={action}
+          action={
+            action
+          }
           className="mt-6 space-y-6"
         >
           <ReceiptImportPrefill
-  defaultTitle=""
-  defaultDate={today}
-/>
-        
+            defaultTitle=""
+            defaultDate={
+              today
+            }
+            enabled={
+              fromReceipt
+            }
+          />
 
           {/* PARTICIPANTS */}
 
@@ -216,21 +250,30 @@ export default async function NewGroceryRunPage({
                 </h2>
 
                 <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
-                  Everyone is selected by default. You can still choose different people for each grocery item later.
+                  Everyone is selected by default. You
+                  can still choose different people for
+                  each grocery item later.
                 </p>
               </div>
 
               <span className="shrink-0 text-xs text-[var(--text-muted)]">
-                {members.length}{" "}
-                {members.length === 1
-                  ? "roommate"
-                  : "roommates"}
+                {
+                  members.length
+                }{" "}
+                {
+                  members.length ===
+                  1
+                    ? "roommate"
+                    : "roommates"
+                }
               </span>
             </div>
 
             <div className="mt-3">
               <GroceryMemberSelector
-                members={members}
+                members={
+                  members
+                }
                 currentMemberId={
                   currentMember.id
                 }
@@ -242,7 +285,10 @@ export default async function NewGroceryRunPage({
 
           <div className="rounded-[16px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5">
             <p className="text-xs leading-5 text-[var(--text-muted)]">
-              This only creates a draft grocery run. No balances change until you finish the run and convert it into an itemized expense.
+              This only creates a draft grocery run.
+              No balances change until you finish the
+              run and convert it into an itemized
+              expense.
             </p>
           </div>
 

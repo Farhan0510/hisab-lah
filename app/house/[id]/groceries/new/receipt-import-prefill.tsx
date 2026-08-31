@@ -20,9 +20,11 @@ type ReceiptImportPayload = {
 export default function ReceiptImportPrefill({
   defaultTitle,
   defaultDate,
+  enabled,
 }: {
   defaultTitle: string;
   defaultDate: string;
+  enabled: boolean;
 }) {
   const [
     payload,
@@ -46,6 +48,26 @@ export default function ReceiptImportPrefill({
   );
 
   useEffect(() => {
+    /*
+     * Only read the OCR import payload when
+     * this page was opened specifically from
+     * the receipt-import flow.
+     *
+     * Normal "New grocery run" visits should
+     * never reuse stale receipt data.
+     */
+    if (!enabled) {
+      setPayload(null);
+      setTitle(
+        defaultTitle
+      );
+      setShoppingDate(
+        defaultDate
+      );
+
+      return;
+    }
+
     const raw =
       sessionStorage.getItem(
         "hisab-lah-receipt-grocery-import"
@@ -61,8 +83,61 @@ export default function ReceiptImportPrefill({
           raw
         ) as ReceiptImportPayload;
 
+      /*
+       * Require at least one usable item.
+       */
+
+      const validItems =
+        Array.isArray(
+          parsed.items
+        )
+          ? parsed.items.filter(
+              (item) =>
+                Boolean(
+                  item?.name?.trim()
+                ) &&
+                Number.isFinite(
+                  Number(
+                    item?.quantity
+                  )
+                ) &&
+                Number(
+                  item?.quantity
+                ) > 0 &&
+                Number.isFinite(
+                  Number(
+                    item?.amount
+                  )
+                ) &&
+                Number(
+                  item?.amount
+                ) >= 0
+            )
+          : [];
+
+      if (
+        validItems.length ===
+        0
+      ) {
+        sessionStorage.removeItem(
+          "hisab-lah-receipt-grocery-import"
+        );
+
+        return;
+      }
+
+      const safePayload:
+        ReceiptImportPayload = {
+        title:
+          parsed.title,
+        date:
+          parsed.date,
+        items:
+          validItems,
+      };
+
       setPayload(
-        parsed
+        safePayload
       );
 
       if (
@@ -84,16 +159,38 @@ export default function ReceiptImportPrefill({
         );
       }
     } catch {
+      /*
+       * Broken/stale storage should never
+       * stop the user from manually creating
+       * a grocery run.
+       */
+
       sessionStorage.removeItem(
         "hisab-lah-receipt-grocery-import"
       );
+
+      setPayload(null);
+
+      setTitle(
+        defaultTitle
+      );
+
+      setShoppingDate(
+        defaultDate
+      );
     }
-  }, []);
+  }, [
+    enabled,
+    defaultTitle,
+    defaultDate,
+  ]);
 
   return (
     <>
-      {payload?.items &&
-        payload.items.length > 0 && (
+      {enabled &&
+        payload?.items &&
+        payload.items.length >
+          0 && (
           <>
             <input
               type="hidden"
@@ -109,11 +206,16 @@ export default function ReceiptImportPrefill({
               </p>
 
               <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
-                {payload.items.length} detected item
-                {payload.items.length === 1
+                {
+                  payload.items.length
+                }{" "}
+                detected item
+                {payload.items.length ===
+                1
                   ? ""
                   : "s"}{" "}
-                will be added to this grocery run.
+                will be added to this
+                grocery run.
               </p>
             </div>
           </>
@@ -135,7 +237,9 @@ export default function ReceiptImportPrefill({
             required
             maxLength={120}
             value={title}
-            onChange={(event) =>
+            onChange={(
+              event
+            ) =>
               setTitle(
                 event.target.value
               )
@@ -161,7 +265,9 @@ export default function ReceiptImportPrefill({
             value={
               shoppingDate
             }
-            onChange={(event) =>
+            onChange={(
+              event
+            ) =>
               setShoppingDate(
                 event.target.value
               )
