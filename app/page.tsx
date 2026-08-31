@@ -7,14 +7,28 @@ export default async function Home() {
     await createClient();
 
   const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  data: { user },
+} = await supabase.auth.getUser();
 
-  // Already signed in:
-  // go straight into Hisab Lah.
-  if (user) {
-    redirect("/dashboard");
+if (user) {
+  const {
+    data: memberships,
+  } = await supabase
+    .from("house_members")
+    .select("house_id")
+    .eq("user_id", user.id);
+
+  if (
+    memberships &&
+    memberships.length === 1
+  ) {
+    redirect(
+      `/house/${memberships[0].house_id}`
+    );
   }
+
+  redirect("/dashboard");
+}
 
   return (
     <main className="min-h-screen bg-[var(--background)] text-[var(--text-primary)]">
