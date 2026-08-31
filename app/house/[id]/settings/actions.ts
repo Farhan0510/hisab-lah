@@ -630,11 +630,16 @@ export async function deleteHouse(
 
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } =
+    await supabase.auth.getUser();
 
   if (!user) {
     redirect("/login");
   }
+
+  // =========================================
+  // HOUSE / PERMISSION
+  // =========================================
 
   const {
     data: house,
@@ -644,6 +649,7 @@ export async function deleteHouse(
     .select(
       `
       id,
+      name,
       created_by
       `
     )
@@ -668,34 +674,42 @@ export async function deleteHouse(
     );
   }
 
+  // =========================================
+  // DELETE HOUSE ATOMICALLY
+  // =========================================
+
   const {
-  data: deletedHouse,
-  error,
-} = await supabase
-  .from("houses")
-  .delete()
-  .eq("id", houseId)
-  .eq("created_by", user.id)
-  .select("id")
-  .maybeSingle();
-
-if (
-  error ||
-  !deletedHouse
-) {
-  console.error(
-    "Delete house error:",
-    error
+    error: deleteError,
+  } = await supabase.rpc(
+    "delete_house_completely",
+    {
+      p_house_id:
+        houseId,
+    }
   );
 
-  throw new Error(
-    "Could not delete the house."
+  if (deleteError) {
+    console.error(
+      "Delete house RPC error:",
+      deleteError
+    );
+
+    throw new Error(
+      "Could not delete the house."
+    );
+  }
+
+  // =========================================
+  // REFRESH
+  // =========================================
+
+  revalidatePath(
+    "/dashboard"
   );
-}
 
-  revalidatePath("/dashboard");
-
-  redirect("/dashboard");
+  redirect(
+    "/dashboard"
+  );
 }
 
 // =========================================
