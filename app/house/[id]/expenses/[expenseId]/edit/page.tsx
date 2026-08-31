@@ -58,9 +58,10 @@ export default async function EditExpensePage({
   amount,
   paid_by,
   split_method,
-  is_itemized,
-  balance_group,
-  expense_date,
+is_itemized,
+itemized_adjustment,
+balance_group,
+expense_date,
   notes,
   receipt_url,
   created_by

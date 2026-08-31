@@ -961,7 +961,43 @@ check (
 
 
 
-create or replace function public.replace_expense_structure(
+begin;
+
+-- Remove the older overload without balance_group.
+drop function if exists public.replace_expense_structure(
+  uuid,
+  uuid,
+  text,
+  numeric,
+  text,
+  uuid,
+  boolean,
+  date,
+  text,
+  text,
+  jsonb,
+  jsonb
+);
+
+-- Remove the current overload with balance_group.
+drop function if exists public.replace_expense_structure(
+  uuid,
+  uuid,
+  text,
+  numeric,
+  text,
+  uuid,
+  boolean,
+  date,
+  text,
+  text,
+  text,
+  jsonb,
+  jsonb
+);
+
+-- Create the single final version.
+create function public.replace_expense_structure(
   p_expense_id uuid,
   p_house_id uuid,
   p_title text,
@@ -969,6 +1005,7 @@ create or replace function public.replace_expense_structure(
   p_category text,
   p_paid_by uuid,
   p_is_itemized boolean,
+  p_itemized_adjustment numeric,
   p_expense_date date,
   p_notes text,
   p_receipt_url text,
@@ -986,6 +1023,10 @@ declare
   v_created_item_id uuid;
 begin
 
+  -- ========================================
+  -- VALIDATE BALANCE GROUP
+  -- ========================================
+
   if p_balance_group not in (
     'big_bill',
     'daily'
@@ -993,6 +1034,36 @@ begin
     raise exception
       'Invalid expense balance group.';
   end if;
+
+  -- ========================================
+  -- VALIDATE ITEMIZED ADJUSTMENT
+  -- ========================================
+
+  if p_itemized_adjustment is null then
+    p_itemized_adjustment := 0;
+  end if;
+
+  if
+    p_itemized_adjustment < -1
+    or p_itemized_adjustment > 1
+  then
+    raise exception
+      'Invalid itemized adjustment.';
+  end if;
+
+  -- Normal expenses must not carry
+  -- receipt/itemized adjustments.
+  if
+    not p_is_itemized
+    and p_itemized_adjustment <> 0
+  then
+    raise exception
+      'Normal expenses cannot have an itemized adjustment.';
+  end if;
+
+  -- ========================================
+  -- UPDATE EXPENSE
+  -- ========================================
 
   update public.expenses
   set
@@ -1002,6 +1073,12 @@ begin
     paid_by = p_paid_by,
     split_method = 'exact',
     is_itemized = p_is_itemized,
+    itemized_adjustment =
+      case
+        when p_is_itemized
+          then p_itemized_adjustment
+        else 0
+      end,
     expense_date = p_expense_date,
     notes = p_notes,
     receipt_url = p_receipt_url,
@@ -1013,6 +1090,10 @@ begin
     raise exception
       'Expense could not be updated.';
   end if;
+
+  -- ========================================
+  -- REPLACE AGGREGATE SPLITS
+  -- ========================================
 
   delete from public.expense_splits
   where expense_id = p_expense_id;
@@ -1033,15 +1114,24 @@ begin
     )
     values (
       p_expense_id,
-      (v_split->>'member_id')::uuid,
-      (v_split->>'amount_owed')::numeric
+      (
+        v_split->>'member_id'
+      )::uuid,
+      (
+        v_split->>'amount_owed'
+      )::numeric
     );
   end loop;
+
+  -- ========================================
+  -- REPLACE ITEMIZED DATA
+  -- ========================================
 
   delete from public.expense_items
   where expense_id = p_expense_id;
 
   if p_is_itemized then
+
     for v_item in
       select *
       from jsonb_array_elements(
@@ -1051,6 +1141,7 @@ begin
         )
       )
     loop
+
       insert into public.expense_items (
         expense_id,
         name,
@@ -1061,9 +1152,15 @@ begin
       values (
         p_expense_id,
         v_item->>'name',
-        (v_item->>'quantity')::numeric,
-        (v_item->>'total_amount')::numeric,
-        (v_item->>'sort_order')::integer
+        (
+          v_item->>'quantity'
+        )::numeric,
+        (
+          v_item->>'total_amount'
+        )::numeric,
+        (
+          v_item->>'sort_order'
+        )::integer
       )
       returning id
       into v_created_item_id;
@@ -1077,6 +1174,7 @@ begin
           )
         )
       loop
+
         insert into public.expense_item_splits (
           item_id,
           member_id,
@@ -1084,11 +1182,71 @@ begin
         )
         values (
           v_created_item_id,
-          (v_split->>'member_id')::uuid,
-          (v_split->>'amount_owed')::numeric
+          (
+            v_split->>'member_id'
+          )::uuid,
+          (
+            v_split->>'amount_owed'
+          )::numeric
         );
+
       end loop;
     end loop;
   end if;
+
 end;
 $function$;
+
+revoke all
+on function public.replace_expense_structure(
+  uuid,
+  uuid,
+  text,
+  numeric,
+  text,
+  uuid,
+  boolean,
+  numeric,
+  date,
+  text,
+  text,
+  text,
+  jsonb,
+  jsonb
+)
+from public;
+
+grant execute
+on function public.replace_expense_structure(
+  uuid,
+  uuid,
+  text,
+  numeric,
+  text,
+  uuid,
+  boolean,
+  numeric,
+  date,
+  text,
+  text,
+  text,
+  jsonb,
+  jsonb
+)
+to authenticated;
+
+commit;
+
+
+alter table public.expenses
+add column if not exists itemized_adjustment numeric(10,2) not null default 0;
+
+alter table public.expenses
+drop constraint if exists expenses_itemized_adjustment_reasonable;
+
+alter table public.expenses
+add constraint expenses_itemized_adjustment_reasonable
+check (
+  itemized_adjustment >= -1.00
+  and itemized_adjustment <= 1.00
+);

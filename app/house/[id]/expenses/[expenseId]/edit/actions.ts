@@ -123,6 +123,26 @@ export async function updateExpense(
       "isItemized"
     ) === "true";
 
+    const itemizedAdjustment =
+  Number(
+    formData.get(
+      "itemizedAdjustment"
+    ) ?? 0
+  );
+
+if (
+  !Number.isFinite(
+    itemizedAdjustment
+  ) ||
+  itemizedAdjustment < -1 ||
+  itemizedAdjustment > 1
+) {
+  return {
+    error:
+      "Receipt adjustment must be between -RM1.00 and RM1.00.",
+  };
+}
+
   const rawItemizedData =
     (
       formData.get(
@@ -296,6 +316,7 @@ export async function updateExpense(
         receipt_url,
         created_by,
         is_itemized,
+        itemized_adjustment,
         balance_group
         `
       )
@@ -422,6 +443,14 @@ export async function updateExpense(
     Math.round(
       amount * 100
     );
+
+    const adjustmentCents =
+  isItemized
+    ? Math.round(
+        itemizedAdjustment *
+          100
+      )
+    : 0;
 
   const splitCents:
     Record<
@@ -609,8 +638,12 @@ export async function updateExpense(
       });
     }
 
+    const expectedTotalCents =
+      itemGrandTotalCents +
+      adjustmentCents;
+
     if (
-      itemGrandTotalCents !==
+      expectedTotalCents !==
       totalCents
     ) {
       return {
@@ -620,13 +653,107 @@ export async function updateExpense(
             100
           ).toFixed(
             2
-          )}, but the expense total is RM ${(
+          )} plus adjustment ${(
+            adjustmentCents /
+            100
+          ).toFixed(
+            2
+          )} does not equal expense total RM ${(
             totalCents /
             100
           ).toFixed(
             2
           )}.`,
       };
+    }
+
+    // =========================================
+    // DISTRIBUTE RECEIPT ADJUSTMENT
+    // =========================================
+
+    if (
+      adjustmentCents !== 0
+    ) {
+      const adjustmentMembers =
+        participantIds;
+
+      if (
+        adjustmentMembers.length ===
+        0
+      ) {
+        return {
+          error:
+            "Could not distribute the receipt adjustment.",
+        };
+      }
+
+      const sign =
+        adjustmentCents > 0
+          ? 1
+          : -1;
+
+      const absoluteCents =
+        Math.abs(
+          adjustmentCents
+        );
+
+      const baseCents =
+        Math.floor(
+          absoluteCents /
+            adjustmentMembers.length
+        );
+
+      const remainder =
+        absoluteCents %
+        adjustmentMembers.length;
+
+      adjustmentMembers.forEach(
+        (
+          memberId,
+          index
+        ) => {
+          const change =
+            sign *
+            (
+              baseCents +
+              (
+                index <
+                remainder
+                  ? 1
+                  : 0
+              )
+            );
+
+          splitCents[
+            memberId
+          ] =
+            (
+              splitCents[
+                memberId
+              ] || 0
+            ) +
+            change;
+        }
+      );
+
+      const hasNegativeSplit =
+        adjustmentMembers.some(
+          (memberId) =>
+            (
+              splitCents[
+                memberId
+              ] || 0
+            ) < 0
+        );
+
+      if (
+        hasNegativeSplit
+      ) {
+        return {
+          error:
+            "Receipt adjustment would make a roommate share negative.",
+        };
+      }
     }
   }
 
@@ -942,6 +1069,12 @@ export async function updateExpense(
         p_is_itemized:
           isItemized,
 
+        p_itemized_adjustment:
+          isItemized
+            ? adjustmentCents /
+                100
+            : 0,
+
         p_expense_date:
           expenseDate,
 
@@ -1059,6 +1192,11 @@ export async function updateExpense(
           Boolean(
             existingExpense.is_itemized
           ),
+
+        itemizedAdjustment:
+          Number(
+            existingExpense.itemized_adjustment
+          ) || 0,
       },
 
       after: {
@@ -1087,6 +1225,12 @@ export async function updateExpense(
             : "exact",
 
         isItemized,
+
+        itemizedAdjustment:
+          isItemized
+            ? adjustmentCents /
+                100
+            : 0,
 
         itemCount:
           isItemized

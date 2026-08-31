@@ -188,6 +188,16 @@ function isJunkProduct(
         "SUBTOTAL",
         "SUB TOTAL",
         "TOTAL ITEMS",
+        "ROUNDING",
+"NO OF ITEMS",
+"NO. OF ITEMS",
+"NO OF ITEM",
+"DUITNOW QR",
+"DUIT NOW QR",
+"AMOUNT(RM)",
+"AMOUNT (RM)",
+"ITEM AMOUNT",
+"ITEM AMOUNT(RM)",
         "TOTAL QTY",
         "QRPAY",
         "QR PAY",
@@ -1933,6 +1943,232 @@ function parseItemBlockRows(
     return items;
 }
 
+
+
+/* =========================================================
+   PRODUCT + "QTY x UNIT PRICE" RECEIPTS
+
+   Example:
+
+   854 CHESDALE CHEDDAR CHEESE SLICES 125G    14.40
+   2 x 7.20
+
+   Stored result:
+   quantity = 2
+   total    = 14.40
+
+   The UI can derive:
+   unit price = 14.40 / 2 = 7.20
+========================================================= */
+
+function parseQtyTimesPriceRows(
+    rawText: string
+): ParsedReceiptItem[] {
+    const lines =
+        rawText
+            .split(/\r?\n/)
+            .map(cleanLine)
+            .filter(Boolean);
+
+    const items:
+        ParsedReceiptItem[] =
+        [];
+
+    for (
+        let i = 0;
+        i < lines.length;
+        i++
+    ) {
+        const current =
+            lines[i];
+
+        const upper =
+            current.toUpperCase();
+
+        // Once the receipt reaches its totals/payment
+        // area, product parsing must stop completely.
+        if (
+            /\b(?:NO\.?\s*OF\s*ITEMS?|SUB\s*TOTAL|SUBTOTAL|ROUNDING|GRAND\s+TOTAL|TOTAL|DUIT\s*NOW|DUITNOW|CHANGE|PAYMENT)\b/i.test(
+                upper
+            )
+        ) {
+            break;
+        }
+
+        /*
+         * Expected quantity row:
+         *
+         * 1 x 16.99
+         * 2 X 7.20
+         * 2 × 7.20
+         */
+        const qtyPriceMatch =
+            current.match(
+                /^(\d{1,3})\s*[xX×]\s*(?:RM\s*)?(\d{1,6}(?:[.,]\d{2}))\s*$/i
+            );
+
+        if (!qtyPriceMatch) {
+            continue;
+        }
+
+        const quantity =
+            Number(
+                qtyPriceMatch[1]
+            );
+
+        const unitPrice =
+            parseMoney(
+                qtyPriceMatch[2]
+            );
+
+        if (
+            !Number.isFinite(
+                quantity
+            ) ||
+            quantity <= 0 ||
+            quantity > 100 ||
+            unitPrice === null ||
+            unitPrice < 0
+        ) {
+            continue;
+        }
+
+        const previous =
+            lines[
+                i - 1
+            ];
+
+        if (!previous) {
+            continue;
+        }
+
+        const previousUpper =
+            previous.toUpperCase();
+
+        if (
+            isJunkProduct(
+                previous
+            ) ||
+            /\b(?:SUBTOTAL|ROUNDING|TOTAL|CHANGE|DUITNOW|PAYMENT)\b/.test(
+                previousUpper
+            )
+        ) {
+            continue;
+        }
+
+        /*
+         * Product rows normally end in their
+         * final line amount:
+         *
+         * 854 CHESDALE ... 125G 14.40
+         */
+        const amounts =
+            extractMoneyValues(
+                previous
+            );
+
+        const calculatedTotal =
+            Math.round(
+                quantity *
+                    unitPrice *
+                    100
+            ) / 100;
+
+        const printedTotal =
+            amounts.length >
+            0
+                ? amounts[
+                      amounts.length -
+                      1
+                  ]
+                : null;
+
+        /*
+         * Prefer the receipt's printed line total
+         * when it agrees with Qty × Unit Price.
+         *
+         * Otherwise use Qty × Unit Price because
+         * OCR may have damaged the right-most amount.
+         */
+        let total =
+            calculatedTotal;
+
+        let confidence =
+            0.9;
+
+        if (
+            printedTotal !==
+                null &&
+            Math.abs(
+                printedTotal -
+                    calculatedTotal
+            ) <= 0.05
+        ) {
+            total =
+                printedTotal;
+
+            confidence =
+                0.98;
+        }
+
+        /*
+         * Remove the final printed amount.
+         */
+        let name =
+            previous;
+
+        if (
+            printedTotal !==
+            null
+        ) {
+            name =
+                name.replace(
+                    /\s+(?:RM\s*)?\d{1,6}(?:[.,]\d{2})\s*$/i,
+                    ""
+                );
+        }
+
+        /*
+         * Speed Mart and similar stores often put
+         * a short product code before the name:
+         *
+         * 854 CHESDALE ...
+         * 2227 DUTCH LADY ...
+         */
+        name =
+            name.replace(
+                /^\d{2,6}\s+/,
+                ""
+            );
+
+        name =
+            normalizeProductName(
+                name
+            );
+
+        if (
+            !name ||
+            !/[A-Za-z]/.test(
+                name
+            ) ||
+            isJunkProduct(
+                name
+            )
+        ) {
+            continue;
+        }
+
+        items.push({
+            name,
+            quantity,
+            total,
+            confidence,
+        });
+    }
+
+    return items;
+}
+
 /* =========================================================
    LOOSE RAW-TEXT RECEIPTS
    Example: SNAP RESTAURANT
@@ -2728,23 +2964,30 @@ export function parseReceiptText(
                 rawText
             );
 
+            const qtyTimesPriceItems =
+    parseQtyTimesPriceRows(
+        rawText
+    );
+
         const genericInvoiceItems =
             parseGenericInvoiceTable(
                 spatialLines
             );
 
         items =
-            chooseBestItemCandidate(
-                [
-                    structuredItems,
-                    rawStructuredItems,
-                    genericInvoiceItems,
-                    barcodeItems,
-                    itemBlockItems,
-                    adjacentItems,
-                ],
-                total
-            );
+    chooseBestItemCandidate(
+        [
+            structuredItems,
+            rawStructuredItems,
+            qtyTimesPriceItems,
+            genericInvoiceItems,
+            barcodeItems,
+            itemBlockItems,
+            adjacentItems,
+        ],
+        subtotal ??
+            total
+    );
     }
 
     if (!merchant) {
@@ -2777,37 +3020,46 @@ export function parseReceiptText(
     }
 
     const itemSum =
-        items.reduce(
-            (sum, item) =>
-                sum +
-                (item.total ?? 0),
-            0
-        );
+    items.reduce(
+        (sum, item) =>
+            sum +
+            (item.total ?? 0),
+        0
+    );
 
-    if (
-        total !== null &&
-        itemSum > 0 &&
-        Math.abs(
-            total -
+const expectedItemTotal =
+    subtotal ??
+    total;
+
+if (
+    expectedItemTotal !==
+        null &&
+    itemSum > 0 &&
+    Math.abs(
+        expectedItemTotal -
             itemSum
-        ) > 0.05
-    ) {
-        warnings.push(
-            `Detected items total RM ${itemSum.toFixed(
-                2
-            )}, which does not match receipt total RM ${total.toFixed(
-                2
-            )}. Review the items before saving.`
-        );
-    }
+    ) > 0.05
+) {
+    warnings.push(
+        `Detected items total RM ${itemSum.toFixed(
+            2
+        )}, which does not match receipt ${
+            subtotal !== null
+                ? "subtotal"
+                : "total"
+        } RM ${expectedItemTotal.toFixed(
+            2
+        )}. Review the items before saving.`
+    );
+}
 
-    return {
-        merchant,
-        date,
-        total,
-        subtotal,
-        tax,
-        items,
-        warnings,
-    };
+return {
+    merchant,
+    date,
+    total,
+    subtotal,
+    tax,
+    items,
+    warnings,
+};
 }

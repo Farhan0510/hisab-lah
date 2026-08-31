@@ -42,6 +42,9 @@ type Expense = {
   notes: string | null;
   receipt_url: string | null;
   is_itemized: boolean;
+  itemized_adjustment:
+  | number
+  | string;
 };
 
 type InitialItem = {
@@ -108,6 +111,15 @@ export default function EditExpenseForm({
       expense.is_itemized
     );
 
+    const [
+  itemizedAdjustment,
+  setItemizedAdjustment,
+] = useState(
+  Number(
+    expense.itemized_adjustment
+  ) || 0
+);
+
   const initialSelected =
     splits.map(
       (split) =>
@@ -172,9 +184,17 @@ export default function EditExpenseForm({
               )
             ),
           totalAmount:
-            Number(
-              item.total_amount
-            ).toFixed(2),
+  (
+    Number(
+      item.total_amount
+    ) /
+    Math.max(
+      Number(
+        item.quantity
+      ) || 1,
+      0.01
+    )
+  ).toFixed(2),
           memberIds:
             item.memberIds,
         })
@@ -219,37 +239,75 @@ export default function EditExpenseForm({
   );
 
   const itemTotal =
-    items.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (Number(
+  items.reduce(
+    (
+      sum,
+      item
+    ) => {
+      const quantity =
+        Number(
+          item.quantity
+        ) || 0;
+
+      const unitPrice =
+        Number(
           item.totalAmount
-        ) || 0),
-      0
-    );
+        ) || 0;
+
+      return (
+        sum +
+        quantity *
+          unitPrice
+      );
+    },
+    0
+  );
+
+const itemizedExpenseTotal =
+  Math.round(
+    (
+      itemTotal +
+      itemizedAdjustment
+    ) *
+      100
+  ) / 100;
 
   const itemizedPayload =
-    JSON.stringify(
-      items.map(
-        (item) => ({
+  JSON.stringify(
+    items.map(
+      (item) => {
+        const quantity =
+          Number(
+            item.quantity
+          );
+
+        const unitPrice =
+          Number(
+            item.totalAmount
+          );
+
+        const lineTotal =
+          Math.round(
+            quantity *
+              unitPrice *
+              100
+          ) / 100;
+
+        return {
           name:
-            item.name,
-          quantity:
-            Number(
-              item.quantity
-            ),
+            item.name.trim(),
+
+          quantity,
+
           totalAmount:
-            Number(
-              item.totalAmount
-            ),
+            lineTotal,
+
           memberIds:
             item.memberIds,
-        })
-      )
-    );
+        };
+      }
+    )
+  );
 
   const itemizedValid =
     items.length > 0 &&
@@ -778,6 +836,18 @@ export default function EditExpenseForm({
         />
       )}
 
+      {isItemized && (
+  <input
+    type="hidden"
+    name="itemizedAdjustment"
+    value={
+      itemizedAdjustment.toFixed(
+        2
+      )
+    }
+  />
+)}
+
       {state.error && (
         <div className="rounded-[14px] bg-[var(--danger-soft)] px-4 py-3">
           <p className="text-xs font-medium text-[var(--danger)]">
@@ -837,12 +907,12 @@ export default function EditExpenseForm({
               <input
                 name="amount"
                 value={
-                  isItemized
-                    ? itemTotal.toFixed(
-                        2
-                      )
-                    : amount
-                }
+  isItemized
+    ? itemizedExpenseTotal.toFixed(
+        2
+      )
+    : amount
+}
                 onChange={
                   (event) => {
                     if (
@@ -873,7 +943,7 @@ export default function EditExpenseForm({
 
             {isItemized && (
               <p className="mt-2 text-xs text-[var(--text-muted)]">
-                Calculated automatically from the item totals.
+                Calculated automatically from items and any receipt adjustment.
               </p>
             )}
           </div>
@@ -1202,7 +1272,7 @@ export default function EditExpenseForm({
 
                       <div>
                         <label className="mb-1.5 block text-xs text-[var(--text-muted)]">
-                          Item total
+                          Unit price
                         </label>
 
                         <div className="flex overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--background)]">
@@ -1237,6 +1307,23 @@ export default function EditExpenseForm({
                       </div>
                     </div>
 
+<div className="flex items-center justify-between rounded-[12px] bg-[var(--background)] px-3 py-2.5">
+  <span className="text-[11px] text-[var(--text-muted)]">
+    Item total
+  </span>
+
+  <span className="text-xs font-semibold text-[var(--text-primary)]">
+    RM{" "}
+    {(
+      (Number(
+        item.quantity
+      ) || 0) *
+      (Number(
+        item.totalAmount
+      ) || 0)
+    ).toFixed(2)}
+  </span>
+</div>
                     <div>
                       <div className="mb-2 flex items-center justify-between gap-3">
                         <p className="text-xs font-medium text-[var(--text-muted)]">
@@ -1342,43 +1429,79 @@ export default function EditExpenseForm({
           </div>
 
           <div
-            className={`mt-3 rounded-[14px] border px-4 py-3 ${
-              itemizedValid
-                ? "border-[var(--accent)]/30 bg-[var(--accent-soft)]"
-                : "border-[var(--warning)]/25 bg-[var(--warning-soft)]"
-            }`}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <span
-                className={`text-xs ${
-                  itemizedValid
-                    ? "text-[var(--accent)]"
-                    : "text-[var(--warning)]"
-                }`}
-              >
-                Item total
-              </span>
+  className={`mt-3 space-y-2 rounded-[14px] border px-4 py-3 ${
+    itemizedValid
+      ? "border-[var(--accent)]/30 bg-[var(--accent-soft)]"
+      : "border-[var(--warning)]/25 bg-[var(--warning-soft)]"
+  }`}
+>
+  <div className="flex items-center justify-between">
+    <span className="text-xs text-[var(--text-secondary)]">
+      Items subtotal
+    </span>
 
-              <span
-                className={`text-sm font-semibold ${
-                  itemizedValid
-                    ? "text-[var(--accent)]"
-                    : "text-[var(--warning)]"
-                }`}
-              >
-                RM{" "}
-                {itemTotal.toFixed(
-                  2
-                )}
-              </span>
-            </div>
+    <span className="text-sm font-semibold">
+      RM{" "}
+      {itemTotal.toFixed(
+        2
+      )}
+    </span>
+  </div>
 
-            {!itemizedValid && (
-              <p className="mt-2 text-xs text-[var(--warning)]">
-                Every item needs a name, valid quantity, amount and at least one roommate.
-              </p>
-            )}
-          </div>
+  {Math.abs(
+    itemizedAdjustment
+  ) > 0.0001 && (
+    <div className="flex items-center justify-between">
+      <span className="text-xs text-[var(--text-secondary)]">
+        Receipt adjustment
+      </span>
+
+      <span className="text-sm font-semibold">
+        {itemizedAdjustment >
+        0
+          ? "+"
+          : "-"}
+        RM{" "}
+        {Math.abs(
+          itemizedAdjustment
+        ).toFixed(2)}
+      </span>
+    </div>
+  )}
+
+  <div className="border-t border-[var(--border)] pt-2">
+    <div className="flex items-center justify-between">
+      <span
+        className={`text-xs font-medium ${
+          itemizedValid
+            ? "text-[var(--accent)]"
+            : "text-[var(--warning)]"
+        }`}
+      >
+        Expense total
+      </span>
+
+      <span
+        className={`text-sm font-semibold ${
+          itemizedValid
+            ? "text-[var(--accent)]"
+            : "text-[var(--warning)]"
+        }`}
+      >
+        RM{" "}
+        {itemizedExpenseTotal.toFixed(
+          2
+        )}
+      </span>
+    </div>
+  </div>
+
+  {!itemizedValid && (
+    <p className="text-xs text-[var(--warning)]">
+      Every item needs a name, valid quantity, amount and at least one roommate.
+    </p>
+  )}
+</div>
         </section>
       ) : (
         <>

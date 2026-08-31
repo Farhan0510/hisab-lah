@@ -66,6 +66,7 @@ type ExpensePrefill = {
   >;
   notes: string;
   isItemized?: boolean;
+  itemizedAdjustment?: number;
   itemizedItems?: {
     name: string;
     quantity: string;
@@ -73,6 +74,7 @@ type ExpensePrefill = {
     memberIds: string[];
   }[];
 };
+
 
 const initialExpenseState = {
   error: null as string | null,
@@ -246,6 +248,15 @@ const [
         },
       ]
 );
+
+
+  const [
+    itemizedAdjustment,
+    setItemizedAdjustment,
+  ] = useState(
+    prefill?.itemizedAdjustment ??
+      0
+  );
 
   const boundAction =
     createExpense.bind(
@@ -527,7 +538,7 @@ const [
         item.total /
         Math.max(
           item.quantity || 1,
-          1
+          0.01
         )
       ).toFixed(2)
     : "",
@@ -541,12 +552,44 @@ const [
           ),
       })
     );
-
+    
   setItemizedItems(
-    importedItems
+  importedItems
+);
+
+const detectedItemsTotal =
+  ocrResult.items.reduce(
+    (sum, item) =>
+      sum +
+      (item.total ?? 0),
+    0
   );
 
-  setIsItemized(true);
+const detectedReceiptTotal =
+  Number(
+    ocrResult.amount
+  );
+
+const adjustment =
+  Number.isFinite(
+    detectedReceiptTotal
+  )
+    ? Math.round(
+        (
+          detectedReceiptTotal -
+          detectedItemsTotal
+        ) *
+          100
+      ) / 100
+    : 0;
+
+setItemizedAdjustment(
+  Math.abs(adjustment) <= 1
+    ? adjustment
+    : 0
+);
+
+setIsItemized(true);
 
   window.setTimeout(
   () => {
@@ -811,9 +854,18 @@ function selectOnlyPayer(
         item.memberIds.length === 0
     );
 
+  const itemizedExpenseTotal =
+    Math.round(
+      (
+        itemizedTotal +
+        itemizedAdjustment
+      ) *
+        100
+    ) / 100;
+
   const numericAmount =
     isItemized
-      ? itemizedTotal
+      ? itemizedExpenseTotal
       : Number(amount) || 0;
 
   const exactTotal =
@@ -1072,8 +1124,11 @@ function selectOnlyPayer(
           quantity,
 
           totalAmount:
-            quantity *
-            unitPrice,
+            Math.round(
+              quantity *
+                unitPrice *
+                100
+            ) / 100,
 
           memberIds:
             item.memberIds,
@@ -1107,6 +1162,18 @@ function selectOnlyPayer(
             : "false"
         }
       />
+
+      {isItemized && (
+        <input
+          type="hidden"
+          name="itemizedAdjustment"
+          value={
+            itemizedAdjustment.toFixed(
+              2
+            )
+          }
+        />
+      )}
 
       {isItemized && (
         <input
@@ -1177,7 +1244,7 @@ onChange={(e) =>
                 name="amount"
                 value={
                   isItemized
-                    ? itemizedTotal.toFixed(
+                    ? itemizedExpenseTotal.toFixed(
                         2
                       )
                     : amount
@@ -1485,7 +1552,7 @@ onChange={(e) =>
             </div>
 
             <span className="shrink-0 text-xs font-semibold text-[var(--accent)]">
-              RM {itemizedTotal.toFixed(2)}
+              RM {itemizedExpenseTotal.toFixed(2)}
             </span>
           </div>
 
@@ -1750,7 +1817,7 @@ onChange={(e) =>
           </button>
 
           <div
-            className={`rounded-[14px] border px-4 py-3 ${
+            className={`space-y-2 rounded-[14px] border px-4 py-3 ${
               itemizedTotal > 0 &&
               !itemizedHasInvalidItem
                 ? "border-[var(--accent)]/30 bg-[var(--accent-soft)]"
@@ -1758,19 +1825,51 @@ onChange={(e) =>
             }`}
           >
             <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-xs font-medium">
-                  Item total
-                </p>
+              <span className="text-xs text-[var(--text-secondary)]">
+                Items subtotal
+              </span>
 
-                <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                  This becomes the expense amount automatically.
+              <span className="shrink-0 text-sm font-semibold">
+                RM {itemizedTotal.toFixed(2)}
+              </span>
+            </div>
+
+            {Math.abs(
+              itemizedAdjustment
+            ) > 0.0001 && (
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-xs text-[var(--text-secondary)]">
+                  Receipt adjustment
+                </span>
+
+                <span className="shrink-0 text-sm font-semibold">
+                  {itemizedAdjustment > 0
+                    ? "+"
+                    : "-"}
+                  RM{" "}
+                  {Math.abs(
+                    itemizedAdjustment
+                  ).toFixed(2)}
+                </span>
+              </div>
+            )}
+
+            <div className="border-t border-[var(--border)] pt-2">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs font-medium">
+                    Expense total
+                  </p>
+
+                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                    This becomes the saved expense amount.
+                  </p>
+                </div>
+
+                <p className="shrink-0 text-base font-semibold">
+                  RM {itemizedExpenseTotal.toFixed(2)}
                 </p>
               </div>
-
-              <p className="shrink-0 text-base font-semibold">
-                RM {itemizedTotal.toFixed(2)}
-              </p>
             </div>
           </div>
         </section>

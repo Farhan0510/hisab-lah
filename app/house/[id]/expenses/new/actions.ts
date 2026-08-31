@@ -180,104 +180,124 @@ export async function createExpense(
     ) as File | null;
 
   const recurringBillId =
-  (
-    formData.get(
-      "recurringBillId"
-    ) as string | null
-  )?.trim() || null;
+    (
+      formData.get(
+        "recurringBillId"
+      ) as string | null
+    )?.trim() || null;
 
   const requestedBalanceGroup =
-  String(
+    String(
+      formData.get(
+        "balanceGroup"
+      ) || ""
+    ).trim();
+
+  const balanceGroup =
+    recurringBillId
+      ? "big_bill"
+      : requestedBalanceGroup;
+
+  // ========================================
+  // ITEMIZED FORM DATA
+  // ========================================
+
+  const isItemized =
     formData.get(
-      "balanceGroup"
-    ) || ""
-  ).trim();
+      "isItemized"
+    ) === "true";
 
-const balanceGroup =
-  recurringBillId
-    ? "big_bill"
-    : requestedBalanceGroup;
+  const itemizedAdjustment =
+    Number(
+      formData.get(
+        "itemizedAdjustment"
+      ) ?? 0
+    );
 
-// ========================================
-// ITEMIZED FORM DATA
-// ========================================
-
-const isItemized =
-  formData.get(
-    "isItemized"
-  ) === "true";
-
-const rawItemizedData =
-  (
-    formData.get(
-      "itemizedData"
-    ) as string | null
-  )?.trim() || null;
-
-let itemizedItems:
-  ItemizedExpenseInput[] = [];
-
-if (isItemized) {
-  if (!rawItemizedData) {
+  if (
+    !Number.isFinite(
+      itemizedAdjustment
+    ) ||
+    itemizedAdjustment < -1 ||
+    itemizedAdjustment > 1
+  ) {
     return {
       error:
-        "Add at least one item to the itemized expense.",
+        "Receipt adjustment must be between -RM1.00 and RM1.00.",
     };
   }
 
-  try {
-    const parsed =
-      JSON.parse(
-        rawItemizedData
-      );
+  const rawItemizedData =
+    (
+      formData.get(
+        "itemizedData"
+      ) as string | null
+    )?.trim() || null;
 
-    if (!Array.isArray(parsed)) {
-      throw new Error();
+  let itemizedItems:
+    ItemizedExpenseInput[] = [];
+
+  if (isItemized) {
+    if (!rawItemizedData) {
+      return {
+        error:
+          "Add at least one item to the itemized expense.",
+      };
     }
 
-    itemizedItems =
-      parsed;
-  } catch {
-    return {
-      error:
-        "The itemized expense data is invalid.",
-    };
+    try {
+      const parsed =
+        JSON.parse(
+          rawItemizedData
+        );
+
+      if (!Array.isArray(parsed)) {
+        throw new Error();
+      }
+
+      itemizedItems =
+        parsed;
+    } catch {
+      return {
+        error:
+          "The itemized expense data is invalid.",
+      };
+    }
   }
-}
 
-// ========================================
-// PARTICIPANTS
-// ========================================
+  // ========================================
+  // PARTICIPANTS
+  // ========================================
 
-const rawParticipantIds =
-  formData
-    .getAll("participants")
-    .map(String);
+  const rawParticipantIds =
+    formData
+      .getAll("participants")
+      .map(String);
 
-let participantIds =
-  Array.from(
-    new Set(
-      rawParticipantIds
-    )
-  );
-
-if (isItemized) {
-  participantIds =
+  let participantIds =
     Array.from(
       new Set(
-        itemizedItems.flatMap(
-          (item) =>
-            Array.isArray(
-              item.memberIds
-            )
-              ? item.memberIds.map(
-                  String
-                )
-              : []
-        )
+        rawParticipantIds
       )
     );
-}
+
+  if (isItemized) {
+    participantIds =
+      Array.from(
+        new Set(
+          itemizedItems.flatMap(
+            (item) =>
+              Array.isArray(
+                item.memberIds
+              )
+                ? item.memberIds.map(
+                  String
+                )
+                : []
+          )
+        )
+      );
+  }
 
   // ========================================
   // BASIC VALIDATION
@@ -314,18 +334,18 @@ if (isItemized) {
 
 
   if (
-  ![
-    "big_bill",
-    "daily",
-  ].includes(
-    balanceGroup
-  )
-) {
-  return {
-    error:
-      "Choose whether this is a big bill or daily spend.",
-  };
-}
+    ![
+      "big_bill",
+      "daily",
+    ].includes(
+      balanceGroup
+    )
+  ) {
+    return {
+      error:
+        "Choose whether this is a big bill or daily spend.",
+    };
+  }
   // ========================================
   // VERIFY HOUSE
   // ========================================
@@ -528,6 +548,14 @@ if (isItemized) {
       amount * 100
     );
 
+  const adjustmentCents =
+    isItemized
+      ? Math.round(
+        itemizedAdjustment *
+        100
+      )
+      : 0;
+
   const splitCents: Record<
     string,
     number
@@ -697,8 +725,12 @@ if (isItemized) {
       });
     }
 
+    const expectedTotalCents =
+      itemGrandTotalCents +
+      adjustmentCents;
+
     if (
-      itemGrandTotalCents !==
+      expectedTotalCents !==
       totalCents
     ) {
       return {
@@ -707,15 +739,109 @@ if (isItemized) {
           100
         ).toFixed(
           2
-        )}, but the expense total is RM ${(
+        )} plus adjustment ${(
+          adjustmentCents / 100
+        ).toFixed(
+          2
+        )} does not equal expense total RM ${(
           totalCents / 100
         ).toFixed(
           2
         )}.`,
       };
     }
-  }
 
+    // ========================================
+    // DISTRIBUTE RECEIPT ADJUSTMENT
+    //
+    // Receipt-level rounding belongs to the
+    // whole itemized purchase, so distribute
+    // it across all itemized participants.
+    // ========================================
+
+    if (
+      adjustmentCents !== 0
+    ) {
+      const adjustmentMembers =
+        participantIds;
+
+      if (
+        adjustmentMembers.length ===
+        0
+      ) {
+        return {
+          error:
+            "Could not distribute the receipt adjustment.",
+        };
+      }
+
+      const sign =
+        adjustmentCents > 0
+          ? 1
+          : -1;
+
+      const absoluteCents =
+        Math.abs(
+          adjustmentCents
+        );
+
+      const baseCents =
+        Math.floor(
+          absoluteCents /
+          adjustmentMembers.length
+        );
+
+      const remainder =
+        absoluteCents %
+        adjustmentMembers.length;
+
+      adjustmentMembers.forEach(
+        (
+          memberId,
+          index
+        ) => {
+          const change =
+            sign *
+            (
+              baseCents +
+              (
+                index <
+                  remainder
+                  ? 1
+                  : 0
+              )
+            );
+
+          splitCents[
+            memberId
+          ] =
+            (
+              splitCents[
+              memberId
+              ] || 0
+            ) +
+            change;
+        }
+      );
+
+      const hasNegativeSplit =
+        adjustmentMembers.some(
+          (memberId) =>
+            (
+              splitCents[
+              memberId
+              ] || 0
+            ) < 0
+        );
+
+      if (hasNegativeSplit) {
+        return {
+          error:
+            "Receipt adjustment would make a roommate share negative.",
+        };
+      }
+    }
+  }
   // ========================================
   // EQUAL SPLIT
   // ========================================
@@ -1220,14 +1346,14 @@ if (isItemized) {
     .insert({
       house_id:
         houseId,
-        
+
 
       title,
 
       category,
 
       balance_group:
-  balanceGroup,
+        balanceGroup,
 
       amount:
         totalCents / 100,
@@ -1243,19 +1369,25 @@ if (isItemized) {
       is_itemized:
         isItemized,
 
+      itemized_adjustment:
+        isItemized
+          ? adjustmentCents /
+          100
+          : 0,
+
       expense_date:
         expenseDate,
 
       notes,
 
       receipt_url:
-  receiptPath,
+        receiptPath,
 
-recurring_bill_id:
-  recurringBillId,
+      recurring_bill_id:
+        recurringBillId,
 
-created_by:
-  user.id,
+      created_by:
+        user.id,
     })
     .select("id")
     .single();
@@ -1518,30 +1650,30 @@ created_by:
     description: `Created expense "${title}" for RM ${(
       totalCents / 100
     ).toFixed(2)}.`,
-   metadata: {
-  title,
-  category,
-  balanceGroup,
-  amount: totalCents / 100,
-  paidBy,
-  splitMethod:
-    isItemized
-      ? "itemized"
-      : splitMethod,
+    metadata: {
+      title,
+      category,
+      balanceGroup,
+      amount: totalCents / 100,
+      paidBy,
+      splitMethod:
+        isItemized
+          ? "itemized"
+          : splitMethod,
 
-  isItemized,
+      isItemized,
 
-  itemCount:
-    isItemized
-      ? preparedItems.length
-      : 0,
+      itemCount:
+        isItemized
+          ? preparedItems.length
+          : 0,
 
-  participantCount:
-    participantIds.length,
+      participantCount:
+        participantIds.length,
 
-  expenseDate,
-  recurringBillId,
-},
+      expenseDate,
+      recurringBillId,
+    },
   });
 
   // ========================================
