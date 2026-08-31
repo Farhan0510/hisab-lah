@@ -1537,7 +1537,7 @@ onChange={(e) =>
                     />
                   </div>
 
-                  <div className="grid grid-cols-[0.8fr_1.2fr] gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <div>
   <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
     Qty
@@ -1563,7 +1563,7 @@ onChange={(e) =>
           )
         );
       }}
-      className="flex h-[46px] w-11 shrink-0 items-center justify-center border-r border-[var(--border)] text-lg font-medium text-[var(--text-secondary)] transition active:bg-[var(--surface-hover)]"
+      className="flex h-[46px] w-10 shrink-0 items-center justify-center border-r border-[var(--border)] text-lg font-medium text-[var(--text-secondary)] transition active:bg-[var(--surface-hover)]"
       aria-label="Decrease quantity"
     >
       −
@@ -1603,7 +1603,7 @@ onChange={(e) =>
           )
         );
       }}
-      className="flex h-[46px] w-11 shrink-0 items-center justify-center border-l border-[var(--border)] text-lg font-medium text-[var(--text-secondary)] transition active:bg-[var(--surface-hover)]"
+      className="flex h-[46px] w-10 shrink-0 items-center justify-center border-l border-[var(--border)] text-lg font-medium text-[var(--text-secondary)] transition active:bg-[var(--surface-hover)]"
       aria-label="Increase quantity"
     >
       +
@@ -1611,12 +1611,12 @@ onChange={(e) =>
   </div>
 </div>
 
-                    <div>
+                    <div className="min-w-0">
                       <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
                         Unit price
                       </label>
 
-                      <div className="flex overflow-hidden rounded-[13px] border border-[var(--border)] bg-[var(--background)] focus-within:border-[var(--accent)]">
+                      <div className="flex min-w-0 overflow-hidden rounded-[13px] border border-[var(--border)] bg-[var(--background)] focus-within:border-[var(--accent)]">
                         <span className="flex items-center border-r border-[var(--border)] px-3 text-xs text-[var(--text-muted)]">
                           RM
                         </span>
@@ -1636,7 +1636,7 @@ onChange={(e) =>
                             )
                           }
                           placeholder="0.00"
-                          className="min-w-0 flex-1 bg-transparent px-3 py-3 text-sm text-[var(--text-primary)] outline-none"
+                          className="w-0 min-w-0 flex-1 bg-transparent px-3 py-3 text-sm text-[var(--text-primary)] outline-none"
                         />
                       </div>
                     </div>
