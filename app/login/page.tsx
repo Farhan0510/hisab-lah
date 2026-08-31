@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { login } from "./actions";
 import GoogleLoginButton from "./google-login-button";
+import { createClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
 
 export default async function LoginPage({
   searchParams,
@@ -19,6 +21,16 @@ export default async function LoginPage({
       !params.next.startsWith("//")
       ? params.next
       : "/dashboard";
+
+      const supabase = await createClient();
+
+const {
+  data: { user },
+} = await supabase.auth.getUser();
+
+if (user) {
+  redirect(safeNext);
+}
 
   return (
     <main className="min-h-screen bg-[var(--background)] px-5 py-8 text-[var(--text-primary)]">
@@ -94,12 +106,6 @@ export default async function LoginPage({
   <div className="h-px flex-1 bg-[var(--border)]" />
 </div>
 
-{/* FORM */}
-
-<form
-  action={login}
-  className="space-y-5"
-></form>
 
         {/* FORM */}
 
