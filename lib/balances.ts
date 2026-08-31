@@ -3,6 +3,10 @@ export type Member = {
   display_name: string;
 };
 
+export type BalanceGroup =
+  | "big_bill"
+  | "daily";
+
 export type Expense = {
   id: string;
   title: string;
@@ -11,12 +15,17 @@ export type Expense = {
   paid_by: string;
   expense_date: string;
   notes: string | null;
+
+  balance_group?:
+    BalanceGroup;
 };
 
 export type ExpenseSplit = {
   expense_id: string;
   member_id: string;
-  amount_owed: number | string;
+  amount_owed:
+    | number
+    | string;
 };
 
 export type Settlement = {
@@ -39,114 +48,288 @@ export function calculateBalances(
   splits: ExpenseSplit[],
   settlements: Settlement[]
 ) {
-  const balances: Record<string, number> = {};
+  const balances:
+    Record<string, number> =
+    {};
 
-  for (const member of members) {
-    balances[member.id] = 0;
+  for (
+    const member of members
+  ) {
+    balances[
+      member.id
+    ] = 0;
   }
 
   // =========================================
   // EXPENSES
-  //
-  // Payer receives credit for the full amount.
-  // Each participant owes their split.
   // =========================================
 
-  for (const expense of expenses) {
-    const amount = Number(expense.amount);
+  for (
+    const expense of expenses
+  ) {
+    const amount =
+      Number(
+        expense.amount
+      );
 
-    balances[expense.paid_by] =
-      (balances[expense.paid_by] || 0) + amount;
+    balances[
+      expense.paid_by
+    ] =
+      (
+        balances[
+          expense.paid_by
+        ] || 0
+      ) +
+      amount;
   }
 
-  for (const split of splits) {
-    const amountOwed = Number(split.amount_owed);
+  for (
+    const split of splits
+  ) {
+    const amountOwed =
+      Number(
+        split.amount_owed
+      );
 
-    balances[split.member_id] =
-      (balances[split.member_id] || 0) - amountOwed;
+    balances[
+      split.member_id
+    ] =
+      (
+        balances[
+          split.member_id
+        ] || 0
+      ) -
+      amountOwed;
   }
 
   // =========================================
   // SETTLEMENTS
-  //
-  // Example:
-  // Ahad pays Farhan RM20.
-  //
-  // Ahad owes RM20 less.
-  // Farhan should receive RM20 less.
   // =========================================
 
-  for (const settlement of settlements) {
-    const amount = Number(settlement.amount);
+  for (
+    const settlement of settlements
+  ) {
+    const amount =
+      Number(
+        settlement.amount
+      );
 
-    balances[settlement.from_member] =
-      (balances[settlement.from_member] || 0) + amount;
+    balances[
+      settlement.from_member
+    ] =
+      (
+        balances[
+          settlement.from_member
+        ] || 0
+      ) +
+      amount;
 
-    balances[settlement.to_member] =
-      (balances[settlement.to_member] || 0) - amount;
+    balances[
+      settlement.to_member
+    ] =
+      (
+        balances[
+          settlement.to_member
+        ] || 0
+      ) -
+      amount;
   }
 
-  // Avoid tiny floating point leftovers.
-  for (const memberId of Object.keys(balances)) {
-    balances[memberId] =
-      Math.round(balances[memberId] * 100) / 100;
+  for (
+    const memberId of
+    Object.keys(
+      balances
+    )
+  ) {
+    balances[
+      memberId
+    ] =
+      Math.round(
+        balances[
+          memberId
+        ] * 100
+      ) / 100;
   }
 
   return balances;
 }
 
-export function simplifyDebts(
-  balances: Record<string, number>
-): Debt[] {
-  const creditors = Object.entries(balances)
-    .filter(([, balance]) => balance > 0.009)
-    .map(([memberId, balance]) => ({
-      memberId,
-      amount: Math.round(balance * 100),
-    }))
-    .sort((a, b) => b.amount - a.amount);
+// =========================================
+// BALANCES FOR ONE EXPENSE GROUP
+//
+// These intentionally do NOT apply generic
+// settlements. A normal settlement is not
+// currently tagged as Big bill or Daily.
+// =========================================
 
-  const debtors = Object.entries(balances)
-    .filter(([, balance]) => balance < -0.009)
-    .map(([memberId, balance]) => ({
-      memberId,
-      amount: Math.round(Math.abs(balance) * 100),
-    }))
-    .sort((a, b) => b.amount - a.amount);
-
-  const debts: Debt[] = [];
-
-  let debtorIndex = 0;
-  let creditorIndex = 0;
-
-  while (
-    debtorIndex < debtors.length &&
-    creditorIndex < creditors.length
-  ) {
-    const debtor = debtors[debtorIndex];
-    const creditor = creditors[creditorIndex];
-
-    const transferCents = Math.min(
-      debtor.amount,
-      creditor.amount
+export function calculateGroupBalances(
+  members: Member[],
+  expenses: Expense[],
+  splits: ExpenseSplit[],
+  balanceGroup:
+    BalanceGroup
+) {
+  const groupExpenses =
+    expenses.filter(
+      (expense) =>
+        expense.balance_group ===
+        balanceGroup
     );
 
-    if (transferCents > 0) {
+  const groupExpenseIds =
+    new Set(
+      groupExpenses.map(
+        (expense) =>
+          expense.id
+      )
+    );
+
+  const groupSplits =
+    splits.filter(
+      (split) =>
+        groupExpenseIds.has(
+          split.expense_id
+        )
+    );
+
+  return calculateBalances(
+    members,
+    groupExpenses,
+    groupSplits,
+    []
+  );
+}
+
+export function simplifyDebts(
+  balances:
+    Record<string, number>
+): Debt[] {
+  const creditors =
+    Object.entries(
+      balances
+    )
+      .filter(
+        (
+          [, balance]
+        ) =>
+          balance >
+          0.009
+      )
+      .map(
+        ([
+          memberId,
+          balance,
+        ]) => ({
+          memberId,
+          amount:
+            Math.round(
+              balance *
+                100
+            ),
+        })
+      )
+      .sort(
+        (a, b) =>
+          b.amount -
+          a.amount
+      );
+
+  const debtors =
+    Object.entries(
+      balances
+    )
+      .filter(
+        (
+          [, balance]
+        ) =>
+          balance <
+          -0.009
+      )
+      .map(
+        ([
+          memberId,
+          balance,
+        ]) => ({
+          memberId,
+          amount:
+            Math.round(
+              Math.abs(
+                balance
+              ) * 100
+            ),
+        })
+      )
+      .sort(
+        (a, b) =>
+          b.amount -
+          a.amount
+      );
+
+  const debts:
+    Debt[] = [];
+
+  let debtorIndex =
+    0;
+
+  let creditorIndex =
+    0;
+
+  while (
+    debtorIndex <
+      debtors.length &&
+    creditorIndex <
+      creditors.length
+  ) {
+    const debtor =
+      debtors[
+        debtorIndex
+      ];
+
+    const creditor =
+      creditors[
+        creditorIndex
+      ];
+
+    const transferCents =
+      Math.min(
+        debtor.amount,
+        creditor.amount
+      );
+
+    if (
+      transferCents >
+      0
+    ) {
       debts.push({
-        fromMemberId: debtor.memberId,
-        toMemberId: creditor.memberId,
-        amount: transferCents / 100,
+        fromMemberId:
+          debtor.memberId,
+
+        toMemberId:
+          creditor.memberId,
+
+        amount:
+          transferCents /
+          100,
       });
     }
 
-    debtor.amount -= transferCents;
-    creditor.amount -= transferCents;
+    debtor.amount -=
+      transferCents;
 
-    if (debtor.amount === 0) {
+    creditor.amount -=
+      transferCents;
+
+    if (
+      debtor.amount ===
+      0
+    ) {
       debtorIndex++;
     }
 
-    if (creditor.amount === 0) {
+    if (
+      creditor.amount ===
+      0
+    ) {
       creditorIndex++;
     }
   }

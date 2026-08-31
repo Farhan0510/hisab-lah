@@ -186,6 +186,18 @@ export async function createExpense(
     ) as string | null
   )?.trim() || null;
 
+  const requestedBalanceGroup =
+  String(
+    formData.get(
+      "balanceGroup"
+    ) || ""
+  ).trim();
+
+const balanceGroup =
+  recurringBillId
+    ? "big_bill"
+    : requestedBalanceGroup;
+
 // ========================================
 // ITEMIZED FORM DATA
 // ========================================
@@ -299,6 +311,21 @@ if (isItemized) {
         "Invalid split method.",
     };
   }
+
+
+  if (
+  ![
+    "big_bill",
+    "daily",
+  ].includes(
+    balanceGroup
+  )
+) {
+  return {
+    error:
+      "Choose whether this is a big bill or daily spend.",
+  };
+}
   // ========================================
   // VERIFY HOUSE
   // ========================================
@@ -1193,10 +1220,14 @@ if (isItemized) {
     .insert({
       house_id:
         houseId,
+        
 
       title,
 
       category,
+
+      balance_group:
+  balanceGroup,
 
       amount:
         totalCents / 100,
@@ -1487,27 +1518,30 @@ created_by:
     description: `Created expense "${title}" for RM ${(
       totalCents / 100
     ).toFixed(2)}.`,
-    metadata: {
-      title,
-      category,
-      amount: totalCents / 100,
-      paidBy,
-      splitMethod:
-  isItemized
-    ? "itemized"
-    : splitMethod,
+   metadata: {
+  title,
+  category,
+  balanceGroup,
+  amount: totalCents / 100,
+  paidBy,
+  splitMethod:
+    isItemized
+      ? "itemized"
+      : splitMethod,
 
-isItemized,
+  isItemized,
 
-itemCount:
-  isItemized
-    ? preparedItems.length
-    : 0,
-      participantCount:
-        participantIds.length,
-      expenseDate,
-      recurringBillId,
-    },
+  itemCount:
+    isItemized
+      ? preparedItems.length
+      : 0,
+
+  participantCount:
+    participantIds.length,
+
+  expenseDate,
+  recurringBillId,
+},
   });
 
   // ========================================

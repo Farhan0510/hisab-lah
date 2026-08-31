@@ -5,6 +5,7 @@ import BottomNav from "../bottom-nav";
 
 import {
   calculateBalances,
+  calculateGroupBalances,
   simplifyDebts,
 } from "@/lib/balances";
 
@@ -260,16 +261,17 @@ export default async function BalancesPage({
     await supabase
       .from("expenses")
       .select(
-        `
-        id,
-        title,
-        category,
-        amount,
-        paid_by,
-        expense_date,
-        notes
-        `
-      )
+  `
+  id,
+  title,
+  category,
+  amount,
+  paid_by,
+  expense_date,
+  notes,
+  balance_group
+  `
+)
       .eq("house_id", id);
 
   const expenses =
@@ -384,8 +386,24 @@ export default async function BalancesPage({
     splits,
     confirmedSettlements
   );
-  
-  const debts =
+
+const bigBillBalances =
+  calculateGroupBalances(
+    members,
+    expenses,
+    splits,
+    "big_bill"
+  );
+
+const dailyBalances =
+  calculateGroupBalances(
+    members,
+    expenses,
+    splits,
+    "daily"
+  );
+
+const debts =
     simplifyDebts(
       balances
     );
@@ -394,6 +412,16 @@ export default async function BalancesPage({
     balances[
       currentMember.id
     ] || 0;
+
+    const currentBigBillBalance =
+  bigBillBalances[
+    currentMember.id
+  ] || 0;
+
+const currentDailyBalance =
+  dailyBalances[
+    currentMember.id
+  ] || 0;
 
   const debtsYouOwe =
     debts.filter(
@@ -532,6 +560,49 @@ export default async function BalancesPage({
               Manage payment QR
             </Link>
           </div>
+        </section>
+
+                {/* BALANCE BREAKDOWN */}
+
+        <section className="mt-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+                Expense breakdown
+              </p>
+
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                Big bills and everyday spending are tracked separately.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <BalanceGroupCard
+              icon="🏠"
+              title="Big bills"
+              balance={
+                currentBigBillBalance
+              }
+              description="Rent, utilities & major costs"
+            />
+
+            <BalanceGroupCard
+              icon="🛒"
+              title="Daily spend"
+              balance={
+                currentDailyBalance
+              }
+              description="Groceries, food & outings"
+            />
+          </div>
+
+          {confirmedSettlements.length >
+            0 && (
+            <p className="mt-2 px-1 text-[10px] leading-4 text-[var(--text-muted)]">
+              These two cards show expense balances before general payments. Confirmed payments are reflected in your Overall balance above.
+            </p>
+          )}
         </section>
 
                 {/* PAYMENTS NEEDING CONFIRMATION */}
@@ -953,6 +1024,65 @@ export default async function BalancesPage({
   );
 }
 
+
+function BalanceGroupCard({
+  icon,
+  title,
+  balance,
+  description,
+}: {
+  icon: string;
+  title: string;
+  balance: number;
+  description: string;
+}) {
+  const status =
+    balance > 0
+      ? "You are owed"
+      : balance < 0
+      ? "You owe"
+      : "Settled";
+
+  return (
+    <div className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <div className="flex items-center gap-2">
+        <span className="text-lg">
+          {icon}
+        </span>
+
+        <p className="text-sm font-semibold">
+          {title}
+        </p>
+      </div>
+
+      <p className="mt-4 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+        {status}
+      </p>
+
+      <p
+        className={`mt-1 text-xl font-semibold tracking-[-0.03em] ${
+          balance > 0
+            ? "text-[var(--accent)]"
+            : balance < 0
+            ? "text-[var(--danger)]"
+            : "text-[var(--text-primary)]"
+        }`}
+        style={{
+          fontVariantNumeric:
+            "tabular-nums",
+        }}
+      >
+        {balance > 0 &&
+          "+"}
+        {money(balance)}
+      </p>
+
+      <p className="mt-2 text-[10px] leading-4 text-[var(--text-muted)]">
+        {description}
+      </p>
+    </div>
+  );
+}
 
 function Avatar({
   name,

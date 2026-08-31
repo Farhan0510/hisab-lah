@@ -51,6 +51,9 @@ type ExpensePrefill = {
   source:
     | "recurring"
     | "duplicate";
+    balanceGroup:
+  | "big_bill"
+  | "daily";
   title: string;
   category: string;
   amount: string;
@@ -115,6 +118,19 @@ export default function ExpenseForm({
       prefill?.category ||
       "other"
     );
+
+    const [
+  balanceGroup,
+  setBalanceGroup,
+] = useState<
+  "big_bill" | "daily"
+>(
+  prefill?.source ===
+    "recurring"
+    ? "big_bill"
+    : prefill?.balanceGroup ||
+      "daily"
+);
 
   const [expenseDate, setExpenseDate] =
     useState(
@@ -506,9 +522,15 @@ const [
           ),
 
         totalAmount:
-          item.total !== null
-            ? item.total.toFixed(2)
-            : "",
+  item.total !== null
+    ? (
+        item.total /
+        Math.max(
+          item.quantity || 1,
+          1
+        )
+      ).toFixed(2)
+    : "",
 
         // Start shared by everyone.
         // User can edit this in the existing item review UI.
@@ -736,14 +758,29 @@ function selectOnlyPayer(
     );
 
   const itemizedTotal =
-    itemizedItems.reduce(
-      (total, item) =>
-        total +
-        (Number(
+  itemizedItems.reduce(
+    (
+      total,
+      item
+    ) => {
+      const quantity =
+        Number(
+          item.quantity
+        ) || 0;
+
+      const unitPrice =
+        Number(
           item.totalAmount
-        ) || 0),
-      0
-    );
+        ) || 0;
+
+      return (
+        total +
+        quantity *
+          unitPrice
+      );
+    },
+    0
+  );
 
   const itemizedMemberIds =
     Array.from(
@@ -1015,21 +1052,35 @@ function selectOnlyPayer(
   }
 
   const serializedItemizedData =
-    JSON.stringify(
-      itemizedItems.map(
-        (item) => ({
-          name: item.name.trim(),
-          quantity: Number(
+  JSON.stringify(
+    itemizedItems.map(
+      (item) => {
+        const quantity =
+          Number(
             item.quantity
-          ),
-          totalAmount: Number(
+          );
+
+        const unitPrice =
+          Number(
             item.totalAmount
-          ),
+          );
+
+        return {
+          name:
+            item.name.trim(),
+
+          quantity,
+
+          totalAmount:
+            quantity *
+            unitPrice,
+
           memberIds:
             item.memberIds,
-        })
-      )
-    );
+        };
+      }
+    )
+  );
 
   return (
     <form
@@ -1251,6 +1302,89 @@ onChange={(e) =>
         </div>
       </section>
 
+            {/* BALANCE GROUP */}
+
+      <section className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+          Balance type
+        </p>
+
+        <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+          Keep major household bills separate from everyday shared spending.
+        </p>
+
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={
+              prefill?.source ===
+              "recurring"
+            }
+            onClick={() =>
+              setBalanceGroup(
+                "big_bill"
+              )
+            }
+            className={`rounded-[14px] border px-3 py-3 text-left transition ${
+              balanceGroup ===
+              "big_bill"
+                ? "border-[var(--accent)]/50 bg-[var(--accent-soft)]"
+                : "border-[var(--border)] bg-[var(--background)]"
+            }`}
+          >
+            <p className="text-xs font-semibold">
+              🏠 Big bill
+            </p>
+
+            <p className="mt-1 text-[10px] leading-4 text-[var(--text-muted)]">
+              Rent, utilities, Wi-Fi and major household costs
+            </p>
+          </button>
+
+          <button
+            type="button"
+            disabled={
+              prefill?.source ===
+              "recurring"
+            }
+            onClick={() =>
+              setBalanceGroup(
+                "daily"
+              )
+            }
+            className={`rounded-[14px] border px-3 py-3 text-left transition ${
+              balanceGroup ===
+              "daily"
+                ? "border-[var(--accent)]/50 bg-[var(--accent-soft)]"
+                : "border-[var(--border)] bg-[var(--background)]"
+            }`}
+          >
+            <p className="text-xs font-semibold">
+              🛒 Daily spend
+            </p>
+
+            <p className="mt-1 text-[10px] leading-4 text-[var(--text-muted)]">
+              Groceries, food, outings and smaller shared purchases
+            </p>
+          </button>
+        </div>
+
+        {prefill?.source ===
+          "recurring" && (
+          <p className="mt-3 text-[11px] text-[var(--warning)]">
+            Recurring bills are automatically treated as Big bills.
+          </p>
+        )}
+
+        <input
+          type="hidden"
+          name="balanceGroup"
+          value={
+            balanceGroup
+          }
+        />
+      </section>
+
       {/* PAYER */}
 
       <section className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
@@ -1405,31 +1539,81 @@ onChange={(e) =>
 
                   <div className="grid grid-cols-[0.8fr_1.2fr] gap-2">
                     <div>
-                      <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
-                        Qty
-                      </label>
+  <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
+    Qty
+  </label>
 
-                      <input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={
-                          item.quantity
-                        }
-                        onChange={(e) =>
-                          updateItemizedItem(
-                            item.id,
-                            "quantity",
-                            e.target.value
-                          )
-                        }
-                        className="w-full rounded-[13px] border border-[var(--border)] bg-[var(--background)] px-3.5 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
-                      />
-                    </div>
+  <div className="flex overflow-hidden rounded-[13px] border border-[var(--border)] bg-[var(--background)]">
+    <button
+      type="button"
+      onClick={() => {
+        const current =
+          Number(
+            item.quantity
+          ) || 1;
+
+        updateItemizedItem(
+          item.id,
+          "quantity",
+          String(
+            Math.max(
+              1,
+              current - 1
+            )
+          )
+        );
+      }}
+      className="flex h-[46px] w-11 shrink-0 items-center justify-center border-r border-[var(--border)] text-lg font-medium text-[var(--text-secondary)] transition active:bg-[var(--surface-hover)]"
+      aria-label="Decrease quantity"
+    >
+      −
+    </button>
+
+    <input
+      type="number"
+      inputMode="decimal"
+      min="0.01"
+      step="0.01"
+      value={
+        item.quantity
+      }
+      onChange={(e) =>
+        updateItemizedItem(
+          item.id,
+          "quantity",
+          e.target.value
+        )
+      }
+      className="min-w-0 flex-1 bg-transparent px-2 py-3 text-center text-sm font-semibold text-[var(--text-primary)] outline-none"
+    />
+
+    <button
+      type="button"
+      onClick={() => {
+        const current =
+          Number(
+            item.quantity
+          ) || 0;
+
+        updateItemizedItem(
+          item.id,
+          "quantity",
+          String(
+            current + 1
+          )
+        );
+      }}
+      className="flex h-[46px] w-11 shrink-0 items-center justify-center border-l border-[var(--border)] text-lg font-medium text-[var(--text-secondary)] transition active:bg-[var(--surface-hover)]"
+      aria-label="Increase quantity"
+    >
+      +
+    </button>
+  </div>
+</div>
 
                     <div>
                       <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
-                        Item total
+                        Unit price
                       </label>
 
                       <div className="flex overflow-hidden rounded-[13px] border border-[var(--border)] bg-[var(--background)] focus-within:border-[var(--accent)]">
@@ -1457,6 +1641,24 @@ onChange={(e) =>
                       </div>
                     </div>
                   </div>
+
+                  <div className="flex items-center justify-between rounded-[12px] bg-[var(--background)] px-3 py-2.5">
+  <span className="text-[11px] text-[var(--text-muted)]">
+    Item total
+  </span>
+
+  <span className="text-xs font-semibold text-[var(--text-primary)]">
+    RM{" "}
+    {(
+      (Number(
+        item.quantity
+      ) || 0) *
+      (Number(
+        item.totalAmount
+      ) || 0)
+    ).toFixed(2)}
+  </span>
+</div>
 
                   <div className="border-t border-[var(--border)] pt-3">
                     <div className="flex items-center justify-between gap-3">

@@ -51,20 +51,21 @@ export default async function EditExpensePage({
     await supabase
       .from("expenses")
       .select(
-        `
-        id,
-        title,
-        category,
-        amount,
-        paid_by,
-        split_method,
-        is_itemized,
-        expense_date,
-        notes,
-        receipt_url,
-        created_by
-        `
-      )
+  `
+  id,
+  title,
+  category,
+  amount,
+  paid_by,
+  split_method,
+  is_itemized,
+  balance_group,
+  expense_date,
+  notes,
+  receipt_url,
+  created_by
+  `
+)
       .eq("id", expenseId)
       .eq("house_id", id)
       .single();

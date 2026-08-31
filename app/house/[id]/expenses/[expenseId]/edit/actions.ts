@@ -101,6 +101,13 @@ export async function updateExpense(
     )?.trim() ||
     null;
 
+    const balanceGroup =
+  String(
+    formData.get(
+      "balanceGroup"
+    ) || ""
+  ).trim();
+
   const newReceiptFile =
     formData.get(
       "receipt"
@@ -220,6 +227,20 @@ export async function updateExpense(
     };
   }
 
+  if (
+  ![
+    "big_bill",
+    "daily",
+  ].includes(
+    balanceGroup
+  )
+) {
+  return {
+    error:
+      "Choose a valid balance type.",
+  };
+}
+
   // =========================================
   // HOUSE
   // =========================================
@@ -274,7 +295,8 @@ export async function updateExpense(
         notes,
         receipt_url,
         created_by,
-        is_itemized
+        is_itemized,
+        balance_group
         `
       )
       .eq(
@@ -929,6 +951,9 @@ export async function updateExpense(
         p_receipt_url:
           finalReceiptPath,
 
+          p_balance_group:
+  balanceGroup,
+
         p_split_rows:
           rpcSplitRows,
 
@@ -1015,6 +1040,9 @@ export async function updateExpense(
         category:
           existingExpense.category,
 
+          balanceGroup:
+  existingExpense.balance_group,
+
         paidBy:
           existingExpense.paid_by,
 
@@ -1041,6 +1069,8 @@ export async function updateExpense(
           100,
 
         category,
+
+        balanceGroup,
 
         paidBy,
 

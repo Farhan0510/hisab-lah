@@ -118,6 +118,9 @@ export default async function NewExpensePage({
     source:
       | "recurring"
       | "duplicate";
+      balanceGroup:
+  | "big_bill"
+  | "daily";
     title: string;
     category: string;
     amount: string;
@@ -234,6 +237,9 @@ export default async function NewExpensePage({
         recurringBillId:
           recurringBill.id,
 
+          balanceGroup:
+  "big_bill",
+
         title:
           recurringBill.title,
 
@@ -286,7 +292,8 @@ export default async function NewExpensePage({
         paid_by,
         split_method,
         notes,
-        is_itemized
+        is_itemized,
+        balance_group
         `
       )
       .eq(
@@ -380,12 +387,19 @@ export default async function NewExpensePage({
                 ),
 
               totalAmount:
-                Number(
-                  item.total_amount
-                ).toFixed(
-                  2
-                ),
-
+  (
+    Number(
+      item.total_amount
+    ) /
+    Math.max(
+      Number(
+        item.quantity
+      ) || 1,
+      0.01
+    )
+  ).toFixed(
+    2
+  ),
               memberIds:
                 itemSplits
                   .filter(
@@ -413,6 +427,12 @@ export default async function NewExpensePage({
         expensePrefill = {
           source:
             "duplicate",
+
+            balanceGroup:
+  sourceExpense.balance_group ===
+  "big_bill"
+    ? "big_bill"
+    : "daily",
 
           title:
             sourceExpense.title,
@@ -554,6 +574,12 @@ export default async function NewExpensePage({
         expensePrefill = {
           source:
             "duplicate",
+
+            balanceGroup:
+  sourceExpense.balance_group ===
+  "big_bill"
+    ? "big_bill"
+    : "daily",
 
           title:
             sourceExpense.title,

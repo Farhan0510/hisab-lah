@@ -31,6 +31,9 @@ type Expense = {
   id: string;
   title: string;
   category: string;
+  balance_group:
+  | "big_bill"
+  | "daily";
   amount:
     | number
     | string;
@@ -134,6 +137,18 @@ export default function EditExpenseForm({
     useState(
       expense.paid_by
     );
+
+    const [
+  balanceGroup,
+  setBalanceGroup,
+] = useState<
+  "big_bill" | "daily"
+>(
+  expense.balance_group ===
+    "big_bill"
+    ? "big_bill"
+    : "daily"
+);
 
   const [amount, setAmount] =
     useState(
@@ -948,6 +963,74 @@ export default function EditExpenseForm({
             />
           </div>
         </div>
+      </section>
+
+            {/* BALANCE GROUP */}
+
+      <section className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
+          Balance type
+        </p>
+
+        <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+          Choose whether this belongs with major bills or everyday spending.
+        </p>
+
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              setBalanceGroup(
+                "big_bill"
+              )
+            }
+            className={`rounded-[14px] border px-3 py-3 text-left transition ${
+              balanceGroup ===
+              "big_bill"
+                ? "border-[var(--accent)]/50 bg-[var(--accent-soft)]"
+                : "border-[var(--border)] bg-[var(--background)]"
+            }`}
+          >
+            <p className="text-xs font-semibold">
+              🏠 Big bill
+            </p>
+
+            <p className="mt-1 text-[10px] leading-4 text-[var(--text-muted)]">
+              Rent, utilities and major costs
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setBalanceGroup(
+                "daily"
+              )
+            }
+            className={`rounded-[14px] border px-3 py-3 text-left transition ${
+              balanceGroup ===
+              "daily"
+                ? "border-[var(--accent)]/50 bg-[var(--accent-soft)]"
+                : "border-[var(--border)] bg-[var(--background)]"
+            }`}
+          >
+            <p className="text-xs font-semibold">
+              🛒 Daily spend
+            </p>
+
+            <p className="mt-1 text-[10px] leading-4 text-[var(--text-muted)]">
+              Groceries, food and smaller purchases
+            </p>
+          </button>
+        </div>
+
+        <input
+          type="hidden"
+          name="balanceGroup"
+          value={
+            balanceGroup
+          }
+        />
       </section>
 
       {/* PAYER */}
