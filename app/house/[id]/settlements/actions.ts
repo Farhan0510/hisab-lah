@@ -56,6 +56,10 @@ export async function deleteSettlement(
 
   // =========================================
   // PAYMENT
+  //
+  // Load details before deletion so the
+  // deleted payment can still be described
+  // in the audit log.
   // =========================================
 
   const {
@@ -72,7 +76,8 @@ export async function deleteSettlement(
       settlement_date,
       notes,
       proof_url,
-      created_by
+      created_by,
+      status
       `
     )
     .eq("id", settlementId)
@@ -91,6 +96,8 @@ export async function deleteSettlement(
 
   // =========================================
   // PERMISSION
+  //
+  // House owner OR payment creator.
   // =========================================
 
   const canDelete =
@@ -131,48 +138,32 @@ export async function deleteSettlement(
   }
 
   // =========================================
-  // DELETE PAYMENT PROOF
-  // =========================================
-  //
-  // The database payment is deleted first.
-  // The proof is then cleaned from private
-  // storage if one existed.
-  // =========================================
-
-  if (settlement.proof_url) {
-    const {
-      error: proofDeleteError,
-    } = await supabase.storage
-      .from("payment-proofs")
-      .remove([
-        settlement.proof_url,
-      ]);
-
-    if (proofDeleteError) {
-      console.error(
-        "Payment deleted, but proof cleanup failed:",
-        proofDeleteError
-      );
-    }
-  }
-
-  // =========================================
   // AUDIT LOG
+  //
+  // Write after successful DB deletion using
+  // the payment details loaded above.
   // =========================================
 
   await writeAuditLog({
     supabase,
     houseId,
-    userId: user.id,
-    action: "delete",
+    userId:
+      user.id,
+
+    action:
+      "delete",
+
     entityType:
       "settlement",
+
     entityId:
       settlementId,
+
     description:
       `Deleted a payment of RM ${Number(
         settlement.amount
       ).toFixed(2)}.`,
+
     metadata: {
       fromMember:
         settlement.from_member,
@@ -191,6 +182,9 @@ export async function deleteSettlement(
       notes:
         settlement.notes,
 
+      status:
+        settlement.status,
+
       hadPaymentProof:
         Boolean(
           settlement.proof_url
@@ -200,6 +194,30 @@ export async function deleteSettlement(
         settlement.created_by,
     },
   });
+
+  // =========================================
+  // DELETE PAYMENT PROOF
+  //
+  // The DB payment has already been deleted,
+  // so storage cleanup is best-effort only.
+  // =========================================
+
+  if (settlement.proof_url) {
+    const {
+      error: proofDeleteError,
+    } = await supabase.storage
+      .from("payment-proofs")
+      .remove([
+        settlement.proof_url,
+      ]);
+
+    if (proofDeleteError) {
+      console.error(
+        "Payment deleted, but proof cleanup failed:",
+        proofDeleteError
+      );
+    }
+  }
 
   // =========================================
   // REFRESH

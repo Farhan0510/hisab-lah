@@ -21,7 +21,8 @@ export async function createCategory(
 
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } =
+    await supabase.auth.getUser();
 
   if (!user) {
     return {
@@ -57,12 +58,19 @@ export async function createCategory(
 
   const {
     data: membership,
-  } = await supabase
-    .from("house_members")
-    .select("id")
-    .eq("house_id", houseId)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  } =
+    await supabase
+      .from("house_members")
+      .select("id")
+      .eq(
+        "house_id",
+        houseId
+      )
+      .eq(
+        "user_id",
+        user.id
+      )
+      .maybeSingle();
 
   if (!membership) {
     return {
@@ -74,20 +82,26 @@ export async function createCategory(
 
   const {
     error,
-  } = await supabase
-    .from("house_categories")
-    .insert({
-      house_id: houseId,
-      name,
-      emoji:
-        emoji || "📦",
-      created_by:
-        user.id,
-    });
+  } =
+    await supabase
+      .from("house_categories")
+      .insert({
+        house_id:
+          houseId,
+
+        name,
+
+        emoji:
+          emoji || "📦",
+
+        created_by:
+          user.id,
+      });
 
   if (error) {
     if (
-      error.code === "23505"
+      error.code ===
+      "23505"
     ) {
       return {
         error:
@@ -116,6 +130,10 @@ export async function createCategory(
     `/house/${houseId}/expenses/new`
   );
 
+  revalidatePath(
+    `/house/${houseId}/recurring/new`
+  );
+
   return {
     error: null,
     success:
@@ -132,26 +150,215 @@ export async function deleteCategory(
 
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } =
+    await supabase.auth.getUser();
 
   if (!user) {
-    return;
+    return {
+      error:
+        "You must be signed in.",
+    };
   }
 
-  const { error } =
+  // =========================================
+  // VERIFY HOUSE MEMBERSHIP
+  // =========================================
+
+  const {
+    data: membership,
+  } =
+    await supabase
+      .from("house_members")
+      .select("id")
+      .eq(
+        "house_id",
+        houseId
+      )
+      .eq(
+        "user_id",
+        user.id
+      )
+      .maybeSingle();
+
+  if (!membership) {
+    return {
+      error:
+        "You are not a member of this house.",
+    };
+  }
+
+  // =========================================
+  // LOAD CATEGORY
+  // =========================================
+
+  const {
+    data: category,
+    error:
+      categoryError,
+  } =
+    await supabase
+      .from("house_categories")
+      .select(
+        `
+        id,
+        name
+        `
+      )
+      .eq(
+        "id",
+        categoryId
+      )
+      .eq(
+        "house_id",
+        houseId
+      )
+      .maybeSingle();
+
+  if (
+    categoryError ||
+    !category
+  ) {
+    return {
+      error:
+        "Category not found.",
+    };
+  }
+
+  // =========================================
+  // CHECK EXPENSE USAGE
+  // =========================================
+
+  const {
+    count:
+      expenseCount,
+    error:
+      expenseCheckError,
+  } =
+    await supabase
+      .from("expenses")
+      .select(
+        "id",
+        {
+          count:
+            "exact",
+          head:
+            true,
+        }
+      )
+      .eq(
+        "house_id",
+        houseId
+      )
+      .ilike(
+        "category",
+        category.name
+      );
+
+  if (
+    expenseCheckError
+  ) {
+    console.error(
+      "Category expense usage check error:",
+      expenseCheckError
+    );
+
+    return {
+      error:
+        "Could not check whether this category is in use.",
+    };
+  }
+
+  // =========================================
+  // CHECK RECURRING BILL USAGE
+  // =========================================
+
+  const {
+    count:
+      recurringCount,
+    error:
+      recurringCheckError,
+  } =
+    await supabase
+      .from(
+        "recurring_bills"
+      )
+      .select(
+        "id",
+        {
+          count:
+            "exact",
+          head:
+            true,
+        }
+      )
+      .eq(
+        "house_id",
+        houseId
+      )
+      .ilike(
+        "category",
+        category.name
+      );
+
+  if (
+    recurringCheckError
+  ) {
+    console.error(
+      "Category recurring usage check error:",
+      recurringCheckError
+    );
+
+    return {
+      error:
+        "Could not check whether this category is in use.",
+    };
+  }
+
+  const totalUsage =
+    (expenseCount ?? 0) +
+    (recurringCount ?? 0);
+
+  if (
+    totalUsage > 0
+  ) {
+    return {
+      error:
+        `This category is still used by ${totalUsage} expense or recurring bill record${totalUsage === 1 ? "" : "s"}. Change those records first, then delete the category.`,
+    };
+  }
+
+  // =========================================
+  // DELETE CATEGORY
+  // =========================================
+
+  const {
+    error:
+      deleteError,
+  } =
     await supabase
       .from("house_categories")
       .delete()
-      .eq("id", categoryId)
-      .eq("house_id", houseId);
+      .eq(
+        "id",
+        categoryId
+      )
+      .eq(
+        "house_id",
+        houseId
+      );
 
-  if (error) {
+  if (
+    deleteError
+  ) {
     console.error(
       "Delete category error:",
-      error
+      deleteError
     );
 
-    return;
+    return {
+      error:
+        "Could not delete category.",
+    };
   }
 
   revalidatePath(
@@ -161,4 +368,12 @@ export async function deleteCategory(
   revalidatePath(
     `/house/${houseId}/expenses/new`
   );
+
+  revalidatePath(
+    `/house/${houseId}/recurring/new`
+  );
+
+  return {
+    error: null,
+  };
 }

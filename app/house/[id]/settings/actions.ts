@@ -3,6 +3,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { writeAuditLog } from "@/lib/audit";
+import { randomInt } from "node:crypto";
 
 export type ProfileActionState = {
   error: string | null;
@@ -58,12 +60,17 @@ export async function updateDisplayName(
   }
 
   const { error: profileError } =
-    await supabase
-      .from("profiles")
-      .update({
+  await supabase
+    .from("profiles")
+    .upsert(
+      {
+        id: user.id,
         display_name: displayName,
-      })
-      .eq("id", user.id);
+      },
+      {
+        onConflict: "id",
+      }
+    );
 
   if (profileError) {
     return {
@@ -219,14 +226,18 @@ export async function updateAvatar(
   }
 
   const {
-    error: updateError,
-  } = await supabase
-    .from("profiles")
-    .update({
-      avatar_url:
-        avatarPath,
-    })
-    .eq("id", user.id);
+  error: updateError,
+} = await supabase
+  .from("profiles")
+  .upsert(
+    {
+      id: user.id,
+      avatar_url: avatarPath,
+    },
+    {
+      onConflict: "id",
+    }
+  );
 
   if (updateError) {
     await supabase.storage
@@ -458,11 +469,16 @@ export async function leaveHouse(
 
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } =
+    await supabase.auth.getUser();
 
   if (!user) {
     redirect("/login");
   }
+
+  // =========================================
+  // MEMBERSHIP
+  // =========================================
 
   const {
     data: membership,
@@ -476,8 +492,14 @@ export async function leaveHouse(
       display_name
       `
     )
-    .eq("house_id", houseId)
-    .eq("user_id", user.id)
+    .eq(
+      "house_id",
+      houseId
+    )
+    .eq(
+      "user_id",
+      user.id
+    )
     .maybeSingle();
 
   if (
@@ -490,26 +512,85 @@ export async function leaveHouse(
   }
 
   if (
-    membership.role === "owner"
+    membership.role ===
+    "owner"
   ) {
     throw new Error(
       "The house owner cannot leave. Delete the house instead."
     );
   }
 
+  // =========================================
+  // AUDIT BEFORE UNLINK
+  //
+  // Important: write this while the user is
+  // still a member of the house.
+  // =========================================
+
+  await writeAuditLog({
+    supabase,
+    houseId,
+    userId:
+      user.id,
+
+    action:
+      "delete",
+
+    entityType:
+      "house_member",
+
+    entityId:
+      membership.id,
+
+    description:
+      `${membership.display_name} left the house.`,
+
+    metadata: {
+      displayName:
+        membership.display_name,
+
+      memberId:
+        membership.id,
+
+      reason:
+        "left_house",
+
+      preservedHistory:
+        true,
+    },
+  });
+
+  // =========================================
+  // UNLINK MEMBER
+  //
   // Keep the member row so old expenses,
   // splits and balances remain valid.
-  // It simply becomes an unclaimed roommate.
-  const { error } =
-    await supabase
-      .from("house_members")
-      .update({
-        user_id: null,
-      })
-      .eq("id", membership.id)
-      .eq("user_id", user.id);
+  // =========================================
 
-  if (error) {
+  const {
+    data: updatedMember,
+    error,
+  } = await supabase
+    .from("house_members")
+    .update({
+      user_id:
+        null,
+    })
+    .eq(
+      "id",
+      membership.id
+    )
+    .eq(
+      "user_id",
+      user.id
+    )
+    .select("id")
+    .maybeSingle();
+
+  if (
+    error ||
+    !updatedMember
+  ) {
     console.error(
       "Leave house error:",
       error
@@ -520,9 +601,21 @@ export async function leaveHouse(
     );
   }
 
-  revalidatePath("/dashboard");
+  revalidatePath(
+    "/dashboard"
+  );
 
-  redirect("/dashboard");
+  revalidatePath(
+    `/house/${houseId}/activity`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/settings`
+  );
+
+  redirect(
+    "/dashboard"
+  );
 }
 
 // =========================================
@@ -609,11 +702,23 @@ if (
 // REGENERATE INVITE CODE
 // =========================================
 
+const INVITE_ALPHABET =
+  "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
 function generateInviteCode() {
-  return Math.random()
-    .toString(36)
-    .substring(2, 8)
-    .toUpperCase();
+  let code = "";
+
+  for (let index = 0; index < 6; index++) {
+    code +=
+      INVITE_ALPHABET[
+        randomInt(
+          0,
+          INVITE_ALPHABET.length
+        )
+      ];
+  }
+
+  return code;
 }
 
 export async function regenerateInviteCode(
@@ -624,11 +729,16 @@ export async function regenerateInviteCode(
 
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } =
+    await supabase.auth.getUser();
 
   if (!user) {
     redirect("/login");
   }
+
+  // =========================================
+  // HOUSE / PERMISSION
+  // =========================================
 
   const {
     data: house,
@@ -638,10 +748,14 @@ export async function regenerateInviteCode(
     .select(
       `
       id,
+      name,
       created_by
       `
     )
-    .eq("id", houseId)
+    .eq(
+      "id",
+      houseId
+    )
     .maybeSingle();
 
   if (
@@ -662,38 +776,81 @@ export async function regenerateInviteCode(
     );
   }
 
-  const newCode =
-    generateInviteCode();
+  // =========================================
+  // GENERATE UNIQUE CODE
+  // =========================================
 
-  const {
-    data: updatedHouse,
-    error,
-  } = await supabase
-    .from("houses")
-    .update({
-      invite_code:
-        newCode,
-    })
-    .eq("id", houseId)
-    .eq(
-      "created_by",
-      user.id
-    )
-    .select(
-      `
-      id,
-      invite_code
-      `
-    )
-    .maybeSingle();
+  let updatedHouse:
+    | {
+        id: string;
+        invite_code: string;
+      }
+    | null = null;
 
-  if (
-    error ||
-    !updatedHouse
+  let lastError:
+    | { code?: string; message?: string }
+    | null = null;
+
+  for (
+    let attempt = 0;
+    attempt < 5;
+    attempt++
   ) {
+    const newCode =
+      generateInviteCode();
+
+    const {
+      data,
+      error,
+    } = await supabase
+      .from("houses")
+      .update({
+        invite_code:
+          newCode,
+      })
+      .eq(
+        "id",
+        houseId
+      )
+      .eq(
+        "created_by",
+        user.id
+      )
+      .select(
+        `
+        id,
+        invite_code
+        `
+      )
+      .maybeSingle();
+
+    if (
+      !error &&
+      data
+    ) {
+      updatedHouse =
+        data;
+
+      break;
+    }
+
+    lastError =
+      error;
+
+    // 23505 = unique constraint collision.
+    // Generate another code and retry.
+    if (
+      error?.code !==
+      "23505"
+    ) {
+      break;
+    }
+  }
+
+  if (!updatedHouse) {
     console.error(
       "Invite regeneration error:",
-      error
+      lastError
     );
 
     throw new Error(
@@ -701,7 +858,46 @@ export async function regenerateInviteCode(
     );
   }
 
+  // =========================================
+  // AUDIT LOG
+  //
+  // Do not store the actual old/new invite
+  // codes inside the audit log.
+  // =========================================
+
+  await writeAuditLog({
+    supabase,
+    houseId,
+    userId:
+      user.id,
+
+    action:
+      "update",
+
+    entityType:
+      "house",
+
+    entityId:
+      houseId,
+
+    description:
+      `Regenerated the invite code for "${house.name}".`,
+
+    metadata: {
+      inviteCodeRegenerated:
+        true,
+    },
+  });
+
+  // =========================================
+  // REFRESH
+  // =========================================
+
   revalidatePath(
     `/house/${houseId}/settings`
+  );
+
+  revalidatePath(
+    `/house/${houseId}/activity`
   );
 }

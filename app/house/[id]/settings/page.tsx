@@ -166,6 +166,100 @@ export default async function SettingsPage({
   const members =
     membersData ?? [];
 
+
+    // =========================================
+// MEMBER AVATARS
+// =========================================
+
+const linkedUserIds =
+  members
+    .map(
+      (member) =>
+        member.user_id
+    )
+    .filter(
+      (
+        userId
+      ): userId is string =>
+        Boolean(userId)
+    );
+
+let memberProfiles: {
+  id: string;
+  avatar_url: string | null;
+}[] = [];
+
+if (
+  linkedUserIds.length > 0
+) {
+  const {
+    data:
+      memberProfileData,
+  } = await supabase
+    .from("profiles")
+    .select(
+      `
+      id,
+      avatar_url
+      `
+    )
+    .in(
+      "id",
+      linkedUserIds
+    );
+
+  memberProfiles =
+    memberProfileData ?? [];
+}
+
+const avatarPathByUserId =
+  new Map(
+    memberProfiles.map(
+      (profile) => [
+        profile.id,
+        profile.avatar_url,
+      ]
+    )
+  );
+
+const avatarUrlByMemberId =
+  new Map<
+    string,
+    string
+  >();
+
+for (
+  const member of members
+) {
+  if (!member.user_id) {
+    continue;
+  }
+
+  const avatarPath =
+    avatarPathByUserId.get(
+      member.user_id
+    );
+
+  if (!avatarPath) {
+    continue;
+  }
+
+  const { data } =
+    await supabase.storage
+      .from("avatars")
+      .createSignedUrl(
+        avatarPath,
+        60 * 60
+      );
+
+  if (data?.signedUrl) {
+    avatarUrlByMemberId.set(
+      member.id,
+      data.signedUrl
+    );
+  }
+}
+
   // =========================================
   // PROFILE
   // =========================================
@@ -397,16 +491,40 @@ if (profile?.avatar_url) {
                       {/* AVATAR */}
 
                       <div
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-raised)] text-xs font-semibold ${
-                          linked
-                            ? "border border-[var(--border)] text-[var(--text-secondary)]"
-                            : "border border-dashed border-[var(--warning)] text-[var(--warning)]"
-                        }`}
-                      >
-                        {initials(
-                          member.display_name
-                        )}
-                      </div>
+  className={`h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[var(--surface-raised)] ${
+    linked
+      ? "border border-[var(--border)]"
+      : "border border-dashed border-[var(--warning)]"
+  }`}
+>
+  {avatarUrlByMemberId.get(
+    member.id
+  ) ? (
+    <img
+      src={
+        avatarUrlByMemberId.get(
+          member.id
+        )!
+      }
+      alt={
+        member.display_name
+      }
+      className="h-full w-full object-cover"
+    />
+  ) : (
+    <div
+      className={`flex h-full w-full items-center justify-center text-xs font-semibold ${
+        linked
+          ? "text-[var(--text-secondary)]"
+          : "text-[var(--warning)]"
+      }`}
+    >
+      {initials(
+        member.display_name
+      )}
+    </div>
+  )}
+</div>
 
                       {/* MEMBER */}
 

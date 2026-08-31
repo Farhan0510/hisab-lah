@@ -8,13 +8,20 @@ import { deleteCategory } from "./actions";
 
 export default async function CategoriesPage({
   params,
+  searchParams,
 }: {
   params: Promise<{
     id: string;
   }>;
+  searchParams: Promise<{
+    deleteError?: string;
+  }>;
 }) {
   const { id } =
     await params;
+
+  const query =
+    await searchParams;
 
   const supabase =
     await createClient();
@@ -106,6 +113,14 @@ export default async function CategoriesPage({
             Add custom categories for your house expenses.
           </p>
         </header>
+
+        {query.deleteError && (
+          <div className="mt-5 rounded-[14px] border border-[var(--danger)]/25 bg-[var(--danger-soft)] px-4 py-3">
+            <p className="text-xs font-medium text-[var(--danger)]">
+              {query.deleteError}
+            </p>
+          </div>
+        )}
 
         <section className="mt-7">
           <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.10em] text-[var(--text-muted)]">
@@ -199,9 +214,24 @@ export default async function CategoriesPage({
                           action={async () => {
                             "use server";
 
-                            await deleteCategory(
-                              id,
-                              category.id
+                            const result =
+                              await deleteCategory(
+                                id,
+                                category.id
+                              );
+
+                            if (
+                              result?.error
+                            ) {
+                              redirect(
+                                `/house/${id}/settings/categories?deleteError=${encodeURIComponent(
+                                  result.error
+                                )}`
+                              );
+                            }
+
+                            redirect(
+                              `/house/${id}/settings/categories`
                             );
                           }}
                         >

@@ -5,13 +5,10 @@ import { redirect } from "next/navigation";
 import { writeAuditLog } from "@/lib/audit";
 
 export async function claimMember(
-  memberId: string
+  memberId: string,
+  inviteCode: string
 ) {
   const supabase = await createClient();
-
-  // =========================================
-  // USER
-  // =========================================
 
   const {
     data: { user },
@@ -21,9 +18,14 @@ export async function claimMember(
     redirect("/login");
   }
 
-  // =========================================
-  // CLAIM PLACEHOLDER
-  // =========================================
+  const normalizedCode =
+    inviteCode.trim().toUpperCase();
+
+  if (!normalizedCode) {
+    return {
+      error: "Invalid invite code.",
+    };
+  }
 
   const {
     data: houseId,
@@ -32,6 +34,7 @@ export async function claimMember(
     "claim_house_member",
     {
       target_member_id: memberId,
+      lookup_code: normalizedCode,
     }
   );
 
@@ -42,10 +45,6 @@ export async function claimMember(
         "Could not claim this roommate.",
     };
   }
-
-  // =========================================
-  // LOAD CLAIMED MEMBER
-  // =========================================
 
   const { data: claimedMember } =
     await supabase
@@ -60,10 +59,6 @@ export async function claimMember(
       .eq("house_id", houseId)
       .eq("user_id", user.id)
       .single();
-
-  // =========================================
-  // AUDIT LOG
-  // =========================================
 
   await writeAuditLog({
     supabase,
@@ -83,10 +78,6 @@ export async function claimMember(
         null,
     },
   });
-
-  // =========================================
-  // REDIRECT
-  // =========================================
 
   redirect(
     `/house/${houseId}`

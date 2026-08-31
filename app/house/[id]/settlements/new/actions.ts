@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { writeAuditLog } from "@/lib/audit";
+
 import {
   calculateBalances,
   simplifyDebts,
@@ -18,24 +19,42 @@ export async function createSettlement(
   previousState: SettlementActionState,
   formData: FormData
 ): Promise<SettlementActionState> {
-  const supabase = await createClient();
+  const supabase =
+    await createClient();
+
+  // =========================================
+  // USER
+  // =========================================
 
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } =
+    await supabase.auth.getUser();
 
   if (!user) {
     redirect("/login");
   }
 
+  // =========================================
+  // FORM DATA
+  // =========================================
+
   const fromMember =
-    formData.get("fromMember") as string;
+    formData.get(
+      "fromMember"
+    ) as string;
 
   const toMember =
-    formData.get("toMember") as string;
+    formData.get(
+      "toMember"
+    ) as string;
 
   const amount =
-    Number(formData.get("amount"));
+    Number(
+      formData.get(
+        "amount"
+      )
+    );
 
   const settlementDate =
     formData.get(
@@ -43,22 +62,34 @@ export async function createSettlement(
     ) as string;
 
   const notes =
-    (formData.get("notes") as string)
-      ?.trim() || null;
+    (
+      formData.get(
+        "notes"
+      ) as string
+    )?.trim() ||
+    null;
 
-    const proofFile =
+  const proofFile =
     formData.get(
       "paymentProof"
     ) as File | null;
 
   const hasProof =
-    proofFile &&
-    proofFile.size > 0;    
+    Boolean(
+      proofFile &&
+        proofFile.size > 0
+    );
+
+  // =========================================
+  // BASIC VALIDATION
+  // =========================================
 
   if (
     !fromMember ||
     !toMember ||
-    !Number.isFinite(amount) ||
+    !Number.isFinite(
+      amount
+    ) ||
     amount <= 0 ||
     !settlementDate
   ) {
@@ -68,7 +99,10 @@ export async function createSettlement(
     };
   }
 
-  if (fromMember === toMember) {
+  if (
+    fromMember ===
+    toMember
+  ) {
     return {
       error:
         "The person paying and the person receiving cannot be the same.",
@@ -76,18 +110,29 @@ export async function createSettlement(
   }
 
   // =========================================
-  // VERIFY CURRENT USER IS A HOUSE MEMBER
+  // CURRENT USER MEMBERSHIP
   // =========================================
 
   const {
-    data: currentMember,
-    error: currentMemberError,
-  } = await supabase
-    .from("house_members")
-    .select("id")
-    .eq("house_id", houseId)
-    .eq("user_id", user.id)
-    .maybeSingle();
+    data:
+      currentMember,
+    error:
+      currentMemberError,
+  } =
+    await supabase
+      .from(
+        "house_members"
+      )
+      .select("id")
+      .eq(
+        "house_id",
+        houseId
+      )
+      .eq(
+        "user_id",
+        user.id
+      )
+      .maybeSingle();
 
   if (
     currentMemberError ||
@@ -100,24 +145,32 @@ export async function createSettlement(
   }
 
   // =========================================
-  // LOAD HOUSE MEMBERS
+  // HOUSE MEMBERS
   // =========================================
 
   const {
-    data: membersData,
-    error: membersError,
-  } = await supabase
-    .from("house_members")
-    .select(
-      `
-      id,
-      display_name,
-      user_id,
-      role,
-      created_at
-      `
-    )
-    .eq("house_id", houseId);
+    data:
+      membersData,
+    error:
+      membersError,
+  } =
+    await supabase
+      .from(
+        "house_members"
+      )
+      .select(
+        `
+        id,
+        display_name,
+        user_id,
+        role,
+        created_at
+        `
+      )
+      .eq(
+        "house_id",
+        houseId
+      );
 
   if (membersError) {
     return {
@@ -132,7 +185,8 @@ export async function createSettlement(
   const validMemberIds =
     new Set(
       members.map(
-        (member) => member.id
+        (member) =>
+          member.id
       )
     );
 
@@ -151,26 +205,34 @@ export async function createSettlement(
   }
 
   // =========================================
-  // LOAD EXPENSES
+  // EXPENSES
   // =========================================
 
   const {
-    data: expensesData,
-    error: expensesError,
-  } = await supabase
-    .from("expenses")
-    .select(
-      `
-      id,
-      title,
-      category,
-      amount,
-      paid_by,
-      expense_date,
-      notes
-      `
-    )
-    .eq("house_id", houseId);
+    data:
+      expensesData,
+    error:
+      expensesError,
+  } =
+    await supabase
+      .from(
+        "expenses"
+      )
+      .select(
+        `
+        id,
+        title,
+        category,
+        amount,
+        paid_by,
+        expense_date,
+        notes
+        `
+      )
+      .eq(
+        "house_id",
+        houseId
+      );
 
   if (expensesError) {
     return {
@@ -183,7 +245,7 @@ export async function createSettlement(
     expensesData ?? [];
 
   // =========================================
-  // LOAD EXPENSE SPLITS
+  // EXPENSE SPLITS
   // =========================================
 
   let splits: {
@@ -196,26 +258,35 @@ export async function createSettlement(
 
   const expenseIds =
     expenses.map(
-      (expense) => expense.id
+      (expense) =>
+        expense.id
     );
 
-  if (expenseIds.length > 0) {
+  if (
+    expenseIds.length >
+    0
+  ) {
     const {
-      data: splitData,
-      error: splitError,
-    } = await supabase
-      .from("expense_splits")
-      .select(
-        `
-        expense_id,
-        member_id,
-        amount_owed
-        `
-      )
-      .in(
-        "expense_id",
-        expenseIds
-      );
+      data:
+        splitData,
+      error:
+        splitError,
+    } =
+      await supabase
+        .from(
+          "expense_splits"
+        )
+        .select(
+          `
+          expense_id,
+          member_id,
+          amount_owed
+          `
+        )
+        .in(
+          "expense_id",
+          expenseIds
+        );
 
     if (splitError) {
       return {
@@ -229,27 +300,37 @@ export async function createSettlement(
   }
 
   // =========================================
-  // LOAD EXISTING PAYMENTS
+  // EXISTING SETTLEMENTS
   // =========================================
 
   const {
-  data: settlementsData,
-  error: settlementsError,
-} = await supabase
-  .from("settlements")
-  .select(
-    `
-    id,
-    from_member,
-    to_member,
-    amount,
-    settlement_date,
-    status
-    `
-  )
-  .eq("house_id", houseId);
+    data:
+      settlementsData,
+    error:
+      settlementsError,
+  } =
+    await supabase
+      .from(
+        "settlements"
+      )
+      .select(
+        `
+        id,
+        from_member,
+        to_member,
+        amount,
+        settlement_date,
+        status
+        `
+      )
+      .eq(
+        "house_id",
+        houseId
+      );
 
-  if (settlementsError) {
+  if (
+    settlementsError
+  ) {
     return {
       error:
         "Could not verify the current balance.",
@@ -257,29 +338,31 @@ export async function createSettlement(
   }
 
   const allSettlements =
-  settlementsData ?? [];
+    settlementsData ?? [];
 
-const confirmedSettlements =
-  allSettlements.filter(
-    (settlement) =>
-      settlement.status ===
-      "confirmed"
-  );
+  const confirmedSettlements =
+    allSettlements.filter(
+      (settlement) =>
+        settlement.status ===
+        "confirmed"
+    );
 
   // =========================================
   // CALCULATE CURRENT DEBT
   // =========================================
 
   const balances =
-  calculateBalances(
-    members,
-    expenses,
-    splits,
-    confirmedSettlements
-  );
+    calculateBalances(
+      members,
+      expenses,
+      splits,
+      confirmedSettlements
+    );
 
   const debts =
-    simplifyDebts(balances);
+    simplifyDebts(
+      balances
+    );
 
   const matchingDebt =
     debts.find(
@@ -290,32 +373,33 @@ const confirmedSettlements =
           toMember
     );
 
-    const pendingAmount =
-  allSettlements
-    .filter(
-      (settlement) =>
-        settlement.status ===
-          "pending" &&
-        settlement.from_member ===
-          fromMember &&
-        settlement.to_member ===
-          toMember
-    )
-    .reduce(
-      (
-        total,
-        settlement
-      ) =>
-        total +
-        Number(
-          settlement.amount
-        ),
-      0
-    );
+  const pendingAmount =
+    allSettlements
+      .filter(
+        (settlement) =>
+          settlement.status ===
+            "pending" &&
+          settlement.from_member ===
+            fromMember &&
+          settlement.to_member ===
+            toMember
+      )
+      .reduce(
+        (
+          total,
+          settlement
+        ) =>
+          total +
+          Number(
+            settlement.amount
+          ),
+        0
+      );
 
   if (
     !matchingDebt ||
-    matchingDebt.amount <= 0
+    matchingDebt.amount <=
+      0
   ) {
     return {
       error:
@@ -323,32 +407,33 @@ const confirmedSettlements =
     };
   }
 
-  
-
   const amountCents =
     Math.round(
       amount * 100
     );
 
   const remainingAvailable =
-  Math.max(
-    0,
-    matchingDebt.amount -
-      pendingAmount
-  );
+    Math.max(
+      0,
+      matchingDebt.amount -
+        pendingAmount
+    );
 
-const maximumCents =
-  Math.round(
-    remainingAvailable *
-      100
-  );
+  const maximumCents =
+    Math.round(
+      remainingAvailable *
+        100
+    );
 
-  if (maximumCents <= 0) {
-  return {
-    error:
-      "This debt is already covered by a payment waiting for confirmation.",
-  };
-}
+  if (
+    maximumCents <=
+    0
+  ) {
+    return {
+      error:
+        "This debt is already covered by a payment waiting for confirmation.",
+    };
+  }
 
   if (
     amountCents >
@@ -357,64 +442,29 @@ const maximumCents =
     return {
       error:
         `The maximum payment is RM ${(
-          maximumCents / 100
-        ).toFixed(2)}.`,
+          maximumCents /
+          100
+        ).toFixed(
+          2
+        )}.`,
     };
   }
 
   // =========================================
-  // INSERT PAYMENT
+  // PREPARE PAYMENT PROOF
   // =========================================
 
-  const {
-    data: settlement,
-    error,
-  } = await supabase
-    .from("settlements")
-    .insert({
-  house_id: houseId,
-  from_member:
-    fromMember,
-  to_member:
-    toMember,
-  amount:
-    amountCents / 100,
-  settlement_date:
-    settlementDate,
-  notes,
-  created_by:
-    user.id,
-
-  status: "pending",
-  confirmed_by: null,
-  confirmed_at: null,
-  rejected_by: null,
-  rejected_at: null,
-})
-    .select("id")
-    .single();
-
-  if (
-    error ||
-    !settlement
-  ) {
-    return {
-      error:
-        error?.message ||
-        "Could not record the payment.",
-    };
-  }
-
-
-  // =========================================
-  // OPTIONAL PAYMENT PROOF
-  // =========================================
+  const settlementId =
+    crypto.randomUUID();
 
   let proofPath:
     | string
     | null = null;
 
-  if (hasProof) {
+  if (
+    hasProof &&
+    proofFile
+  ) {
     const allowedTypes = [
       "image/jpeg",
       "image/png",
@@ -428,26 +478,18 @@ const maximumCents =
         proofFile.type
       )
     ) {
-      await supabase
-        .from("settlements")
-        .delete()
-        .eq("id", settlement.id);
-
       return {
         error:
-          "Payment proof must be an image.",
+          "Payment proof must be a JPG, PNG, WEBP, HEIC or HEIF image.",
       };
     }
 
     if (
       proofFile.size >
-      10 * 1024 * 1024
+      10 *
+        1024 *
+        1024
     ) {
-      await supabase
-        .from("settlements")
-        .delete()
-        .eq("id", settlement.id);
-
       return {
         error:
           "Payment proof must be under 10 MB.",
@@ -462,69 +504,137 @@ const maximumCents =
       "jpg";
 
     proofPath =
-      `${houseId}/${settlement.id}-${Date.now()}.${extension}`;
+      `${houseId}/${settlementId}-${Date.now()}.${extension}`;
 
     const {
-      error: uploadError,
-    } = await supabase.storage
-      .from("payment-proofs")
-      .upload(
-        proofPath,
-        proofFile,
-        {
-          contentType:
-            proofFile.type,
-          upsert: false,
-        }
-      );
+      error:
+        uploadError,
+    } =
+      await supabase.storage
+        .from(
+          "payment-proofs"
+        )
+        .upload(
+          proofPath,
+          proofFile,
+          {
+            contentType:
+              proofFile.type,
 
-    if (uploadError) {
-      await supabase
-        .from("settlements")
-        .delete()
-        .eq("id", settlement.id);
+            upsert:
+              false,
+          }
+        );
 
+    if (
+      uploadError
+    ) {
       return {
         error:
           "Could not upload payment proof.",
       };
     }
+  }
 
-    const {
-      error:
-        proofUpdateError,
-    } = await supabase
-      .from("settlements")
-      .update({
+  // =========================================
+  // INSERT PAYMENT ONCE
+  // =========================================
+
+  const {
+    data:
+      settlement,
+    error:
+      insertError,
+  } =
+    await supabase
+      .from(
+        "settlements"
+      )
+      .insert({
+        id:
+          settlementId,
+
+        house_id:
+          houseId,
+
+        from_member:
+          fromMember,
+
+        to_member:
+          toMember,
+
+        amount:
+          amountCents /
+          100,
+
+        settlement_date:
+          settlementDate,
+
+        notes,
+
         proof_url:
           proofPath,
+
+        created_by:
+          user.id,
+
+        status:
+          "pending",
+
+        confirmed_by:
+          null,
+
+        confirmed_at:
+          null,
+
+        rejected_by:
+          null,
+
+        rejected_at:
+          null,
       })
-      .eq(
-        "id",
-        settlement.id
-      );
+      .select(
+        "id"
+      )
+      .single();
 
-    if (
-      proofUpdateError
-    ) {
-      await supabase.storage
-        .from(
-          "payment-proofs"
-        )
-        .remove([
-          proofPath,
-        ]);
-
-      await supabase
-        .from("settlements")
-        .delete()
-        .eq("id", settlement.id);
-
-      return {
+  if (
+    insertError ||
+    !settlement
+  ) {
+    /*
+     * Proof was uploaded before the DB insert.
+     * Clean it if the settlement could not be
+     * created.
+     */
+    if (proofPath) {
+      const {
         error:
-          "Could not save payment proof.",
-      };
+          proofCleanupError,
+      } =
+        await supabase.storage
+          .from(
+            "payment-proofs"
+          )
+          .remove([
+            proofPath,
+          ]);
+
+      if (
+        proofCleanupError
+      ) {
+        console.error(
+          "Settlement insert failed and proof cleanup also failed:",
+          proofCleanupError
+        );
+      }
     }
+
+    return {
+      error:
+        insertError?.message ||
+        "Could not record the payment.",
+    };
   }
 
   // =========================================
@@ -533,28 +643,53 @@ const maximumCents =
 
   await writeAuditLog({
     supabase,
+
     houseId,
-    userId: user.id,
-    action: "create",
+
+    userId:
+      user.id,
+
+    action:
+      "create",
+
     entityType:
       "settlement",
+
     entityId:
       settlement.id,
+
     description:
-  `Submitted a payment of RM ${(
-    amountCents / 100
-  ).toFixed(2)} for confirmation.`,
-    metadata: { 
+      `Submitted a payment of RM ${(
+        amountCents /
+        100
+      ).toFixed(
+        2
+      )} for confirmation.`,
+
+    metadata: {
       fromMember,
+
       toMember,
+
       amount:
-        amountCents / 100,
+        amountCents /
+        100,
+
       settlementDate,
+
       notes,
-      proofUrl: proofPath,
-      status: "pending",
+
+      proofUrl:
+        proofPath,
+
+      status:
+        "pending",
     },
   });
+
+  // =========================================
+  // REFRESH
+  // =========================================
 
   revalidatePath(
     `/house/${houseId}`
@@ -568,7 +703,11 @@ const maximumCents =
     `/house/${houseId}/activity`
   );
 
+  // =========================================
+  // SUCCESS
+  // =========================================
+
   redirect(
-  `/house/${houseId}/settlements/${settlement.id}`
-);
+    `/house/${houseId}/settlements/${settlement.id}`
+  );
 }

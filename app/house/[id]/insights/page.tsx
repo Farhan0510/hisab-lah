@@ -572,13 +572,18 @@ export default async function InsightsPage({
         expense.amount
       );
 
-    categoryTotals[
-      expense.category
-    ] =
-      (categoryTotals[
-        expense.category
-      ] || 0) +
-      amount;
+    const categoryKey =
+  expense.category
+    .trim()
+    .toLowerCase();
+
+categoryTotals[
+  categoryKey
+] =
+  (categoryTotals[
+    categoryKey
+  ] || 0) +
+  amount;
 
     payerTotals[
       expense.paid_by

@@ -168,6 +168,10 @@ await writeAuditLog({
     `/house/${houseId}/balances`
   );
 
+  revalidatePath(
+  `/house/${houseId}/activity`
+);
+
   return {
     error: null,
     success:
@@ -336,4 +340,8 @@ await writeAuditLog({
   revalidatePath(
     `/house/${houseId}/balances`
   );
+
+  revalidatePath(
+  `/house/${houseId}/activity`
+);
 }

@@ -176,19 +176,20 @@ export async function GET(
       }),
 
     supabase
-      .from("settlements")
-      .select(
-        `
-        id,
-        from_member,
-        to_member,
-        amount,
-        settlement_date,
-        notes,
-        created_by,
-        created_at
-        `
-      )
+  .from("settlements")
+  .select(
+    `
+    id,
+    from_member,
+    to_member,
+    amount,
+    settlement_date,
+    status,
+    notes,
+    created_by,
+    created_at
+    `
+  )
       .eq("house_id", houseId)
       .order("settlement_date", {
         ascending: false,
@@ -552,6 +553,273 @@ export async function GET(
       data || [];
   }
 
+// =========================================
+// LOAD GROCERY RUNS
+// =========================================
+
+const {
+  data: groceryRunsData,
+  error: groceryRunsError,
+} = await supabase
+  .from("grocery_runs")
+  .select(
+    `
+    id,
+    title,
+    shopping_date,
+    status,
+    expense_id,
+    created_by
+    `
+  )
+  .eq("house_id", houseId)
+  .order("shopping_date", {
+    ascending: false,
+  });
+
+if (groceryRunsError) {
+  return NextResponse.json(
+    {
+      error:
+        "Could not load grocery runs.",
+    },
+    {
+      status: 500,
+    }
+  );
+}
+
+const groceryRuns =
+  groceryRunsData ?? [];
+
+const groceryRunIds =
+  groceryRuns.map(
+    (run) => run.id
+  );
+
+// =========================================
+// LOAD GROCERY RUN MEMBERS
+// =========================================
+
+let groceryRunMembers: {
+  grocery_run_id: string;
+  member_id: string;
+}[] = [];
+
+if (
+  groceryRunIds.length > 0
+) {
+  const {
+    data,
+    error,
+  } = await supabase
+    .from(
+      "grocery_run_members"
+    )
+    .select(
+      `
+      grocery_run_id,
+      member_id
+      `
+    )
+    .in(
+      "grocery_run_id",
+      groceryRunIds
+    );
+
+  if (error) {
+    return NextResponse.json(
+      {
+        error:
+          "Could not load grocery run participants.",
+      },
+      {
+        status: 500,
+      }
+    );
+  }
+
+  groceryRunMembers =
+    data ?? [];
+}
+
+// =========================================
+// LOAD GROCERY ITEMS
+// =========================================
+
+let groceryItems: {
+  id: string;
+  grocery_run_id: string;
+  name: string;
+  quantity: number;
+  amount: number;
+  sort_order: number;
+}[] = [];
+
+if (
+  groceryRunIds.length > 0
+) {
+  const {
+    data,
+    error,
+  } = await supabase
+    .from("grocery_items")
+    .select(
+      `
+      id,
+      grocery_run_id,
+      name,
+      quantity,
+      amount,
+      sort_order
+      `
+    )
+    .in(
+      "grocery_run_id",
+      groceryRunIds
+    )
+    .order("sort_order");
+
+  if (error) {
+    return NextResponse.json(
+      {
+        error:
+          "Could not load grocery items.",
+      },
+      {
+        status: 500,
+      }
+    );
+  }
+
+  groceryItems =
+    data ?? [];
+}
+
+const groceryItemIds =
+  groceryItems.map(
+    (item) => item.id
+  );
+
+// =========================================
+// LOAD GROCERY ITEM MEMBERS
+// =========================================
+
+let groceryItemMembers: {
+  grocery_item_id: string;
+  member_id: string;
+}[] = [];
+
+if (
+  groceryItemIds.length > 0
+) {
+  const {
+    data,
+    error,
+  } = await supabase
+    .from(
+      "grocery_item_members"
+    )
+    .select(
+      `
+      grocery_item_id,
+      member_id
+      `
+    )
+    .in(
+      "grocery_item_id",
+      groceryItemIds
+    );
+
+  if (error) {
+    return NextResponse.json(
+      {
+        error:
+          "Could not load grocery item assignments.",
+      },
+      {
+        status: 500,
+      }
+    );
+  }
+
+  groceryItemMembers =
+    data ?? [];
+}
+
+
+// =========================================
+// LOAD HOUSE CATEGORIES
+// =========================================
+
+const {
+  data: houseCategoriesData,
+  error: houseCategoriesError,
+} = await supabase
+  .from("house_categories")
+  .select(
+    `
+    id,
+    name,
+    emoji,
+    created_by
+    `
+  )
+  .eq("house_id", houseId)
+  .order("name");
+
+if (houseCategoriesError) {
+  return NextResponse.json(
+    {
+      error:
+        "Could not load custom categories.",
+    },
+    {
+      status: 500,
+    }
+  );
+}
+
+const houseCategories =
+  houseCategoriesData ?? [];
+
+
+
+
+  // =========================================
+// LOAD EXPENSE COMMENTS
+// =========================================
+
+const {
+  data: expenseCommentsData,
+  error: expenseCommentsError,
+} = await supabase
+  .from("expense_comments")
+  .select(
+    `
+    id,
+    expense_id,
+    user_id,
+    comment
+    `
+  )
+  .eq("house_id", houseId);
+
+if (expenseCommentsError) {
+  return NextResponse.json(
+    {
+      error:
+        "Could not load expense comments.",
+    },
+    {
+      status: 500,
+    }
+  );
+}
+
+const expenseComments =
+  expenseCommentsData ?? [];
+
   // =========================================
   // TITLE LOOKUPS
   // =========================================
@@ -767,15 +1035,16 @@ export async function GET(
   const paymentsCsv =
     makeCsv(
       [
-        "Payment ID",
-        "From",
-        "To",
-        "Amount (RM)",
-        "Payment Date",
-        "Notes",
-        "Recorded By",
-        "Created At",
-      ],
+  "Payment ID",
+  "From",
+  "To",
+  "Amount (RM)",
+  "Payment Date",
+  "Status",
+  "Notes",
+  "Recorded By",
+  "Created At",
+],
       settlements.map(
         (settlement) => [
           settlement.id,
@@ -793,6 +1062,7 @@ export async function GET(
           ).toFixed(2),
 
           settlement.settlement_date,
+          settlement.status,
           settlement.notes || "",
 
           userMap.get(
@@ -890,6 +1160,213 @@ export async function GET(
         ]
       )
     );
+
+
+
+// =========================================
+// GROCERY RUNS CSV
+// =========================================
+
+const groceryRunsCsv =
+  makeCsv(
+    [
+      "Grocery Run ID",
+      "Title",
+      "Shopping Date",
+      "Status",
+      "Generated Expense ID",
+      "Created By",
+    ],
+    groceryRuns.map(
+      (run) => [
+        run.id,
+        run.title,
+        run.shopping_date,
+        run.status,
+        run.expense_id || "",
+        userMap.get(
+          run.created_by
+        ) || "House member",
+      ]
+    )
+  );
+
+// =========================================
+// GROCERY RUN MEMBERS CSV
+// =========================================
+
+const groceryRunMembersCsv =
+  makeCsv(
+    [
+      "Grocery Run ID",
+      "Roommate",
+      "Member ID",
+    ],
+    groceryRunMembers.map(
+      (row) => [
+        row.grocery_run_id,
+        memberMap.get(
+          row.member_id
+        ) || "Unknown",
+        row.member_id,
+      ]
+    )
+  );
+
+// =========================================
+// GROCERY ITEMS CSV
+// =========================================
+
+const groceryRunTitleMap =
+  new Map(
+    groceryRuns.map(
+      (run) => [
+        run.id,
+        run.title,
+      ]
+    )
+  );
+
+const groceryItemsCsv =
+  makeCsv(
+    [
+      "Grocery Item ID",
+      "Grocery Run ID",
+      "Grocery Run",
+      "Item Name",
+      "Quantity",
+      "Item Total (RM)",
+      "Sort Order",
+    ],
+    groceryItems.map(
+      (item) => [
+        item.id,
+        item.grocery_run_id,
+
+        groceryRunTitleMap.get(
+          item.grocery_run_id
+        ) || "Unknown",
+
+        item.name,
+        item.quantity,
+
+        Number(
+          item.amount
+        ).toFixed(2),
+
+        item.sort_order,
+      ]
+    )
+  );
+
+// =========================================
+// GROCERY ITEM MEMBERS CSV
+// =========================================
+
+const groceryItemMap =
+  new Map(
+    groceryItems.map(
+      (item) => [
+        item.id,
+        item,
+      ]
+    )
+  );
+
+const groceryItemMembersCsv =
+  makeCsv(
+    [
+      "Grocery Item ID",
+      "Grocery Run ID",
+      "Grocery Run",
+      "Item",
+      "Roommate",
+      "Member ID",
+    ],
+    groceryItemMembers.map(
+      (row) => {
+        const item =
+          groceryItemMap.get(
+            row.grocery_item_id
+          );
+
+        return [
+          row.grocery_item_id,
+          item?.grocery_run_id || "",
+
+          item
+            ? groceryRunTitleMap.get(
+                item.grocery_run_id
+              ) || "Unknown"
+            : "Unknown",
+
+          item?.name || "Unknown",
+
+          memberMap.get(
+            row.member_id
+          ) || "Unknown",
+
+          row.member_id,
+        ];
+      }
+    )
+  );
+
+
+    // =========================================
+// EXPENSE COMMENTS CSV
+// =========================================
+
+const expenseCommentsCsv =
+  makeCsv(
+    [
+      "Comment ID",
+      "Expense ID",
+      "Expense",
+      "Comment By",
+      "Comment",
+    ],
+    expenseComments.map(
+      (comment) => [
+        comment.id,
+        comment.expense_id,
+
+        expenseTitleMap.get(
+          comment.expense_id
+        ) || "Unknown",
+
+        userMap.get(
+          comment.user_id
+        ) || "House member",
+
+        comment.comment,
+      ]
+    )
+  );
+
+// =========================================
+// HOUSE CATEGORIES CSV
+// =========================================
+
+const houseCategoriesCsv =
+  makeCsv(
+    [
+      "Category ID",
+      "Name",
+      "Emoji",
+      "Created By",
+    ],
+    houseCategories.map(
+      (category) => [
+        category.id,
+        category.name,
+        category.emoji || "",
+        userMap.get(
+          category.created_by
+        ) || "House member",
+      ]
+    )
+  );
 
   // =========================================
   // ROOMMATES CSV
@@ -1003,6 +1480,36 @@ export async function GET(
   );
 
   zip.file(
+  "grocery-runs.csv",
+  groceryRunsCsv
+);
+
+zip.file(
+  "grocery-run-members.csv",
+  groceryRunMembersCsv
+);
+
+zip.file(
+  "grocery-items.csv",
+  groceryItemsCsv
+);
+
+zip.file(
+  "grocery-item-members.csv",
+  groceryItemMembersCsv
+);
+
+zip.file(
+  "house-categories.csv",
+  houseCategoriesCsv
+);
+
+zip.file(
+  "expense-comments.csv",
+  expenseCommentsCsv
+);
+
+  zip.file(
     "roommates.csv",
     roommatesCsv
   );
@@ -1033,6 +1540,12 @@ export async function GET(
       `- recurring-bills.csv`,
       `- recurring-bill-splits.csv`,
       `- roommates.csv`,
+      `- grocery-runs.csv`,
+`- grocery-run-members.csv`,
+`- grocery-items.csv`,
+`- grocery-item-members.csv`,
+`- house-categories.csv`,
+`- expense-comments.csv`,
       `- activity-log.csv`,
       ``,
       `Receipt images and payment QR images are not included.`,

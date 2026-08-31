@@ -10,9 +10,11 @@ import { claimMember } from "./actions";
 export default function ClaimMemberButton({
   memberId,
   memberName,
+  inviteCode,
 }: {
   memberId: string;
   memberName: string;
+  inviteCode: string;
 }) {
   const [
     confirming,
@@ -38,8 +40,9 @@ export default function ClaimMemberButton({
       async () => {
         const result =
           await claimMember(
-            memberId
-          );
+  memberId,
+  inviteCode
+);
 
         if (
           result?.error

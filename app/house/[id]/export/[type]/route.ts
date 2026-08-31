@@ -193,17 +193,18 @@ export async function GET(
     } = await supabase
       .from("settlements")
       .select(
-        `
-        id,
-        from_member,
-        to_member,
-        amount,
-        settlement_date,
-        notes,
-        created_by,
-        created_at
-        `
-      )
+  `
+  id,
+  from_member,
+  to_member,
+  amount,
+  settlement_date,
+  notes,
+  status,
+  created_by,
+  created_at
+  `
+)
       .eq("house_id", houseId)
       .order("settlement_date", {
         ascending: false,
@@ -226,15 +227,16 @@ export async function GET(
 
     csv = makeCsv(
       [
-        "Payment ID",
-        "From",
-        "To",
-        "Amount (RM)",
-        "Payment Date",
-        "Notes",
-        "Recorded By",
-        "Created At",
-      ],
+  "Payment ID",
+  "From",
+  "To",
+  "Amount (RM)",
+  "Payment Date",
+  "Status",
+  "Notes",
+  "Recorded By",
+  "Created At",
+],
       payments.map(
         (payment) => [
           payment.id,
@@ -252,6 +254,7 @@ export async function GET(
           ).toFixed(2),
 
           payment.settlement_date,
+          payment.status,
           payment.notes || "",
 
           userMap.get(

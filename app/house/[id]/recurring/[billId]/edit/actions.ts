@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
 
+
 export type RecurringBillEditState = {
   error: string | null;
   success: string | null;
@@ -687,191 +688,76 @@ export async function updateRecurringBill(
       )
       .single();
 
-  const {
-  data: oldSplitsData,
-} = await supabase
-  .from(
-    "recurring_bill_splits"
-  )
-  .select(
-    `
-    member_id,
-    split_value
-    `
-  )
-  .eq(
-    "recurring_bill_id",
-    billId
+// =========================================
+// ATOMIC BILL + SPLIT UPDATE
+// =========================================
+
+const rpcSplitRows =
+  splitRows.map(
+    (row) => ({
+      member_id:
+        row.member_id,
+
+      split_value:
+        row.split_value,
+    })
   );
 
-const oldSplits =
-  oldSplitsData ?? [];
+const {
+  error:
+    replaceError,
+} = await supabase.rpc(
+  "replace_recurring_bill_structure",
+  {
+    p_bill_id:
+      billId,
 
-  // =========================================
-  // UPDATE BILL
-  // =========================================
+    p_house_id:
+      houseId,
 
-  const {
-    error: billError,
-  } = await supabase
-    .from("recurring_bills")
-    .update({
+    p_title:
       title,
+
+    p_category:
       category,
+
+    p_amount:
       amount,
-      paid_by:
-        paidBy,
+
+    p_paid_by:
+      paidBy,
+
+    p_frequency:
       frequency,
-      next_due_date:
-        nextDueDate,
-      notes:
-        notes || null,
-      split_method:
-        splitMethod,
-    })
-    .eq(
-      "id",
-      billId
-    )
-    .eq(
-      "house_id",
-      houseId
-    );
 
-  if (billError) {
-    return {
-      error:
-        billError.message ||
-        "Could not update recurring bill.",
-      success: null,
-    };
+    p_next_due_date:
+      nextDueDate,
+
+    p_notes:
+      notes || null,
+
+    p_split_method:
+      splitMethod,
+
+    p_split_rows:
+      rpcSplitRows,
   }
+);
 
-  // =========================================
-  // REPLACE SPLITS
-  // =========================================
+if (replaceError) {
+  console.error(
+    "Atomic recurring bill update failed:",
+    replaceError
+  );
 
-  const {
-    error: deleteSplitError,
-  } = await supabase
-    .from(
-      "recurring_bill_splits"
-    )
-    .delete()
-    .eq(
-      "recurring_bill_id",
-      billId
-    );
-
-  if (deleteSplitError) {
-    // Restore old bill if possible.
-    if (oldBill) {
-      await supabase
-        .from(
-          "recurring_bills"
-        )
-        .update({
-          title:
-            oldBill.title,
-          category:
-            oldBill.category,
-          amount:
-            oldBill.amount,
-          paid_by:
-            oldBill.paid_by,
-          frequency:
-            oldBill.frequency,
-          next_due_date:
-            oldBill.next_due_date,
-          notes:
-            oldBill.notes,
-          split_method:
-            oldBill.split_method,
-        })
-        .eq(
-          "id",
-          billId
-        );
-    }
-
-    return {
-      error:
-        "Could not update the bill split.",
-      success: null,
-    };
-  }
-
-  const {
-    error: splitInsertError,
-  } = await supabase
-    .from(
-      "recurring_bill_splits"
-    )
-    .insert(
-      splitRows
-    );
-
-  if (splitInsertError) {
-    // Try to restore the original split rows.
-    if (
-      oldSplits.length > 0
-    ) {
-      await supabase
-        .from(
-          "recurring_bill_splits"
-        )
-        .insert(
-          oldSplits.map(
-            (row) => ({
-              recurring_bill_id:
-                billId,
-              member_id:
-                row.member_id,
-              split_value:
-                row.split_value,
-            })
-          )
-        );
-    }
-
-    // Restore old bill fields too.
-    if (oldBill) {
-      await supabase
-        .from(
-          "recurring_bills"
-        )
-        .update({
-          title:
-            oldBill.title,
-          category:
-            oldBill.category,
-          amount:
-            oldBill.amount,
-          paid_by:
-            oldBill.paid_by,
-          frequency:
-            oldBill.frequency,
-          next_due_date:
-            oldBill.next_due_date,
-          notes:
-            oldBill.notes,
-          split_method:
-            oldBill.split_method,
-        })
-        .eq(
-          "id",
-          billId
-        );
-    }
-
-    return {
-      error:
-        splitInsertError.message ||
-        "Could not save the new bill split.",
-      success: null,
-    };
-  }
-
+  return {
+    error:
+      replaceError.message ||
+      "Could not update recurring bill.",
+    success:
+      null,
+  };
+}
   // =========================================
   // AUDIT LOG
   // =========================================

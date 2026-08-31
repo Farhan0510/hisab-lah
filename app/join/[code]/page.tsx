@@ -222,11 +222,14 @@ export default async function JoinHousePage({
 
                     <div className="mt-4">
                       <ClaimMemberButton
-                        memberId={member.id}
-                        memberName={
-                          member.display_name
-                        }
-                      />
+  memberId={member.id}
+  memberName={
+    member.display_name
+  }
+  inviteCode={
+    normalizedCode
+  }
+/>
                     </div>
                   </div>
                 )
