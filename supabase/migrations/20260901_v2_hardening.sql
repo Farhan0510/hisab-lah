@@ -164,6 +164,50 @@ begin
 end;
 $function$;
 
+
+
+-- ============================================================
+-- HOUSE MEMBERSHIP HELPER
+-- ============================================================
+
+create or replace function public.is_house_member(
+  check_house_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path to 'public'
+as $function$
+  select exists (
+    select 1
+    from public.house_members hm
+    where hm.house_id = check_house_id
+      and hm.user_id = auth.uid()
+  );
+$function$;
+
+
+revoke all
+on function public.is_house_member(uuid)
+from public;
+
+revoke all
+on function public.is_house_member(uuid)
+from public;
+
+revoke all
+on function public.is_house_member(uuid)
+from anon;
+
+grant execute
+on function public.is_house_member(uuid)
+to authenticated;
+
+grant execute
+on function public.is_house_member(uuid)
+to service_role;
+
 -- ============================================================
 -- HOUSE MEMBER INDEXES
 -- ============================================================
@@ -171,21 +215,18 @@ $function$;
 create index if not exists house_members_house_id_idx
 on public.house_members using btree (house_id);
 
-create unique index if not exists house_members_house_id_user_id_key
-on public.house_members using btree (house_id, user_id);
-
 create index if not exists house_members_user_id_idx
 on public.house_members using btree (user_id);
 
-create index if not exists house_members_house_id_idx
-on public.house_members using btree (house_id);
 
 do $$
 begin
   if not exists (
     select 1
-    from pg_constraint
-    where conname = 'house_members_house_id_user_id_key'
+    from pg_constraint c
+    where c.conname = 'house_members_house_id_user_id_key'
+      and c.conrelid = 'public.house_members'::regclass
+      and c.contype = 'u'
   ) then
     alter table public.house_members
     add constraint house_members_house_id_user_id_key
@@ -193,8 +234,6 @@ begin
   end if;
 end $$;
 
-create index if not exists house_members_user_id_idx
-on public.house_members using btree (user_id);
 
 
 -- ============================================================
@@ -218,6 +257,10 @@ as $function$
       and hm.house_id = p_house_id
   );
 $function$;
+
+revoke all
+on function public.house_member_belongs_to_house(uuid, uuid)
+from public;
 
 
 -- ============================================================
@@ -259,6 +302,12 @@ begin
      and new.house_id is distinct from old.house_id then
     raise exception
       'Expense cannot be moved to another house.';
+  end if;
+
+  if tg_op = 'UPDATE'
+     and new.created_by is distinct from old.created_by then
+    raise exception
+      'Expense creator cannot be changed.';
   end if;
 
   return new;
@@ -466,6 +515,18 @@ declare
   v_expense_house_id uuid;
 begin
 
+  if tg_op = 'UPDATE'
+     and new.house_id is distinct from old.house_id then
+    raise exception
+      'Grocery run cannot be moved to another house.';
+  end if;
+
+  if tg_op = 'UPDATE'
+     and new.created_by is distinct from old.created_by then
+    raise exception
+      'Grocery run creator cannot be changed.';
+  end if;
+
   if new.expense_id is null then
     return new;
   end if;
@@ -488,7 +549,6 @@ begin
   return new;
 end;
 $function$;
-
 
 -- ============================================================
 -- SETTLEMENT HOUSE INTEGRITY
@@ -527,6 +587,12 @@ begin
      and new.house_id is distinct from old.house_id then
     raise exception
       'Settlement cannot be moved to another house.';
+  end if;
+
+  if tg_op = 'UPDATE'
+     and new.created_by is distinct from old.created_by then
+    raise exception
+      'Settlement creator cannot be changed.';
   end if;
 
   return new;
@@ -760,7 +826,7 @@ set search_path to 'public'
 as $function$
 begin
 
-  -- Payer must belong to the same house
+  -- Payer must belong to the same house.
   if not public.house_member_belongs_to_house(
     new.paid_by,
     new.house_id
@@ -769,12 +835,18 @@ begin
       'Recurring bill payer must belong to the same house.';
   end if;
 
-  -- Existing recurring bills cannot be moved
-  -- into a different house.
+  -- Existing recurring bills cannot move house.
   if tg_op = 'UPDATE'
      and new.house_id is distinct from old.house_id then
     raise exception
       'Recurring bill cannot be moved to another house.';
+  end if;
+
+  -- Ownership cannot be transferred.
+  if tg_op = 'UPDATE'
+     and new.created_by is distinct from old.created_by then
+    raise exception
+      'Recurring bill creator cannot be changed.';
   end if;
 
   return new;
@@ -961,6 +1033,29 @@ check (
 
 
 
+alter table public.expenses
+add column if not exists itemized_adjustment numeric(10,2) not null default 0;
+
+alter table public.expenses
+drop constraint if exists expenses_itemized_adjustment_reasonable;
+
+alter table public.expenses
+add constraint expenses_itemized_adjustment_reasonable
+check (
+  itemized_adjustment >= -1.00
+  and itemized_adjustment <= 1.00
+);
+
+alter table public.expenses
+drop constraint if exists expenses_itemized_adjustment_only_for_itemized;
+
+alter table public.expenses
+add constraint expenses_itemized_adjustment_only_for_itemized
+check (
+  is_itemized = true
+  or itemized_adjustment = 0
+);
+
 begin;
 
 -- Remove the older overload without balance_group.
@@ -997,7 +1092,7 @@ drop function if exists public.replace_expense_structure(
 );
 
 -- Create the single final version.
-create function public.replace_expense_structure(
+create or replace function public.replace_expense_structure(
   p_expense_id uuid,
   p_house_id uuid,
   p_title text,
@@ -1238,15 +1333,754 @@ to authenticated;
 commit;
 
 
-alter table public.expenses
-add column if not exists itemized_adjustment numeric(10,2) not null default 0;
 
-alter table public.expenses
-drop constraint if exists expenses_itemized_adjustment_reasonable;
+-- ============================================================
+-- CLAIM HOUSE MEMBER
+-- ============================================================
 
-alter table public.expenses
-add constraint expenses_itemized_adjustment_reasonable
-check (
-  itemized_adjustment >= -1.00
-  and itemized_adjustment <= 1.00
+create or replace function public.claim_house_member(
+  target_member_id uuid,
+  lookup_code text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare
+  current_user_id uuid;
+  target_house_id uuid;
+  existing_member_id uuid;
+begin
+
+  current_user_id := auth.uid();
+
+  if current_user_id is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  select hm.house_id
+  into target_house_id
+  from public.house_members hm
+  join public.houses h
+    on h.id = hm.house_id
+  where hm.id = target_member_id
+    and hm.user_id is null
+    and hm.role <> 'owner'
+    and upper(h.invite_code) =
+        upper(trim(lookup_code));
+
+  if target_house_id is null then
+    raise exception
+      'Invalid invite or roommate is unavailable';
+  end if;
+
+  select hm.id
+  into existing_member_id
+  from public.house_members hm
+  where hm.house_id = target_house_id
+    and hm.user_id = current_user_id
+  limit 1;
+
+  if existing_member_id is not null then
+    raise exception
+      'You are already a member of this house';
+  end if;
+
+  update public.house_members
+  set user_id = current_user_id
+  where id = target_member_id
+    and house_id = target_house_id
+    and user_id is null
+    and role <> 'owner';
+
+  if not found then
+    raise exception
+      'Could not claim member';
+  end if;
+
+  return target_house_id;
+end;
+$function$;
+
+
+revoke all
+on function public.claim_house_member(uuid, text)
+from public;
+
+
+-- ============================================================
+-- SHARED-HOUSE USER HELPER
+-- ============================================================
+
+create or replace function public.shares_house_with_user(
+  target_user_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path to 'public'
+as $function$
+  select exists (
+    select 1
+    from public.house_members me
+    join public.house_members other
+      on other.house_id = me.house_id
+    where me.user_id = auth.uid()
+      and other.user_id = target_user_id
+  );
+$function$;
+
+
+revoke all
+on function public.shares_house_with_user(uuid)
+from public;
+
+
+
+-- ============================================================
+-- TRIGGER FUNCTION EXECUTION HARDENING
+-- ============================================================
+
+begin;
+
+revoke all on function public.validate_expense_comment_house()
+from public;
+revoke all on function public.validate_expense_comment_house()
+from anon;
+
+revoke all on function public.validate_expense_house_integrity()
+from public;
+revoke all on function public.validate_expense_house_integrity()
+from anon;
+
+revoke all on function public.validate_expense_item_split_house()
+from public;
+revoke all on function public.validate_expense_item_split_house()
+from anon;
+
+revoke all on function public.validate_expense_recurring_bill_house()
+from public;
+revoke all on function public.validate_expense_recurring_bill_house()
+from anon;
+
+revoke all on function public.validate_expense_split_house()
+from public;
+revoke all on function public.validate_expense_split_house()
+from anon;
+
+revoke all on function public.validate_grocery_item_member_house()
+from public;
+revoke all on function public.validate_grocery_item_member_house()
+from anon;
+
+revoke all on function public.validate_grocery_run_expense_house()
+from public;
+revoke all on function public.validate_grocery_run_expense_house()
+from anon;
+
+revoke all on function public.validate_grocery_run_member_house()
+from public;
+revoke all on function public.validate_grocery_run_member_house()
+from anon;
+
+revoke all on function public.validate_recurring_bill_house_integrity()
+from public;
+revoke all on function public.validate_recurring_bill_house_integrity()
+from anon;
+
+revoke all on function public.validate_recurring_bill_split_house()
+from public;
+revoke all on function public.validate_recurring_bill_split_house()
+from anon;
+
+revoke all on function public.validate_settlement_confirmation_update()
+from public;
+revoke all on function public.validate_settlement_confirmation_update()
+from anon;
+
+revoke all on function public.validate_settlement_house_integrity()
+from public;
+revoke all on function public.validate_settlement_house_integrity()
+from anon;
+
+commit;
+
+
+
+-- ============================================================
+-- FUNCTION EXECUTION PERMISSIONS
+-- ============================================================
+
+begin;
+
+-- ============================================================
+-- CLAIM HOUSE MEMBER
+-- Authenticated users only.
+-- ============================================================
+
+revoke all
+on function public.claim_house_member(
+  uuid,
+  text
+)
+from public;
+
+revoke all
+on function public.claim_house_member(
+  uuid,
+  text
+)
+from anon;
+
+grant execute
+on function public.claim_house_member(
+  uuid,
+  text
+)
+to authenticated;
+
+grant execute
+on function public.claim_house_member(
+  uuid,
+  text
+)
+to service_role;
+
+
+-- ============================================================
+-- DELETE HOUSE COMPLETELY
+-- Authenticated house owner only;
+-- function itself verifies ownership.
+-- ============================================================
+
+revoke all
+on function public.delete_house_completely(
+  uuid
+)
+from public;
+
+revoke all
+on function public.delete_house_completely(
+  uuid
+)
+from anon;
+
+grant execute
+on function public.delete_house_completely(
+  uuid
+)
+to authenticated;
+
+grant execute
+on function public.delete_house_completely(
+  uuid
+)
+to service_role;
+
+
+-- ============================================================
+-- GET UNCLAIMED HOUSE MEMBERS
+-- Do not expose membership lookup anonymously.
+-- ============================================================
+
+
+drop function if exists public.get_unclaimed_house_members(
+  uuid
 );
+
+create or replace function public.get_unclaimed_house_members(
+  lookup_house_id uuid,
+  lookup_code text
+)
+returns table (
+  id uuid,
+  display_name text,
+  role text
+)
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+begin
+
+  if auth.uid() is null then
+    raise exception
+      'Not authenticated';
+  end if;
+
+  if not exists (
+    select 1
+    from public.houses h
+    where h.id = lookup_house_id
+      and upper(h.invite_code) =
+          upper(trim(lookup_code))
+  ) then
+    raise exception
+      'Invalid house invite';
+  end if;
+
+  return query
+  select
+    hm.id,
+    hm.display_name,
+    hm.role
+  from public.house_members hm
+  where hm.house_id =
+        lookup_house_id
+    and hm.user_id is null
+    and hm.role <> 'owner'
+  order by hm.created_at;
+
+end;
+$function$;
+
+revoke all
+on function public.get_unclaimed_house_members(
+  uuid,
+  text
+)
+from public;
+
+revoke all
+on function public.get_unclaimed_house_members(
+  uuid,
+  text
+)
+from anon;
+
+grant execute
+on function public.get_unclaimed_house_members(
+  uuid,
+  text
+)
+to authenticated;
+
+grant execute
+on function public.get_unclaimed_house_members(
+  uuid,
+  text
+)
+to service_role;
+
+
+
+
+-- ============================================================
+-- HOUSE MEMBER / HOUSE HELPER
+-- Used internally and potentially by authenticated RLS.
+-- ============================================================
+
+revoke all
+on function public.house_member_belongs_to_house(
+  uuid,
+  uuid
+)
+from public;
+
+revoke all
+on function public.house_member_belongs_to_house(
+  uuid,
+  uuid
+)
+from anon;
+
+grant execute
+on function public.house_member_belongs_to_house(
+  uuid,
+  uuid
+)
+to authenticated;
+
+grant execute
+on function public.house_member_belongs_to_house(
+  uuid,
+  uuid
+)
+to service_role;
+
+
+-- ============================================================
+-- REPLACE EXPENSE STRUCTURE
+-- ============================================================
+
+revoke all
+on function public.replace_expense_structure(
+  uuid,
+  uuid,
+  text,
+  numeric,
+  text,
+  uuid,
+  boolean,
+  numeric,
+  date,
+  text,
+  text,
+  text,
+  jsonb,
+  jsonb
+)
+from public;
+
+revoke all
+on function public.replace_expense_structure(
+  uuid,
+  uuid,
+  text,
+  numeric,
+  text,
+  uuid,
+  boolean,
+  numeric,
+  date,
+  text,
+  text,
+  text,
+  jsonb,
+  jsonb
+)
+from anon;
+
+grant execute
+on function public.replace_expense_structure(
+  uuid,
+  uuid,
+  text,
+  numeric,
+  text,
+  uuid,
+  boolean,
+  numeric,
+  date,
+  text,
+  text,
+  text,
+  jsonb,
+  jsonb
+)
+to authenticated;
+
+grant execute
+on function public.replace_expense_structure(
+  uuid,
+  uuid,
+  text,
+  numeric,
+  text,
+  uuid,
+  boolean,
+  numeric,
+  date,
+  text,
+  text,
+  text,
+  jsonb,
+  jsonb
+)
+to service_role;
+
+
+-- ============================================================
+-- REPLACE RECURRING BILL STRUCTURE
+-- ============================================================
+
+revoke all
+on function public.replace_recurring_bill_structure(
+  uuid,
+  uuid,
+  text,
+  text,
+  numeric,
+  uuid,
+  text,
+  date,
+  text,
+  text,
+  jsonb
+)
+from public;
+
+revoke all
+on function public.replace_recurring_bill_structure(
+  uuid,
+  uuid,
+  text,
+  text,
+  numeric,
+  uuid,
+  text,
+  date,
+  text,
+  text,
+  jsonb
+)
+from anon;
+
+grant execute
+on function public.replace_recurring_bill_structure(
+  uuid,
+  uuid,
+  text,
+  text,
+  numeric,
+  uuid,
+  text,
+  date,
+  text,
+  text,
+  jsonb
+)
+to authenticated;
+
+grant execute
+on function public.replace_recurring_bill_structure(
+  uuid,
+  uuid,
+  text,
+  text,
+  numeric,
+  uuid,
+  text,
+  date,
+  text,
+  text,
+  jsonb
+)
+to service_role;
+
+
+-- ============================================================
+-- SHARED-HOUSE HELPER
+-- Prevent anonymous relationship probing.
+-- ============================================================
+
+revoke all
+on function public.shares_house_with_user(
+  uuid
+)
+from public;
+
+revoke all
+on function public.shares_house_with_user(
+  uuid
+)
+from anon;
+
+grant execute
+on function public.shares_house_with_user(
+  uuid
+)
+to authenticated;
+
+grant execute
+on function public.shares_house_with_user(
+  uuid
+)
+to service_role;
+
+commit;
+
+
+
+
+create or replace function public.get_house_by_invite_code(
+  lookup_code text
+)
+returns table (
+  id uuid,
+  name text,
+  invite_code text
+)
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+begin
+
+  if auth.uid() is null then
+    raise exception
+      'Not authenticated';
+  end if;
+
+  return query
+  select
+    h.id,
+    h.name,
+    h.invite_code
+  from public.houses h
+  where upper(h.invite_code) =
+        upper(trim(lookup_code))
+  limit 1;
+
+end;
+$function$;
+
+revoke all
+on function public.get_house_by_invite_code(text)
+from public;
+
+revoke all
+on function public.get_house_by_invite_code(text)
+from anon;
+
+grant execute
+on function public.get_house_by_invite_code(text)
+to authenticated;
+
+grant execute
+on function public.get_house_by_invite_code(text)
+to service_role;
+
+
+
+-- ============================================================
+-- PRIVATE STORAGE POLICIES
+-- ============================================================
+
+begin;
+
+-- ============================================================
+-- RECEIPTS
+-- Structure:
+-- receipts/<house_id>/<user_id>/<file>
+-- ============================================================
+
+drop policy if exists
+  "Authenticated users can view receipts 1lnm9mj_0"
+on storage.objects;
+
+drop policy if exists
+  "Authenticated users can upload receipts 1lnm9mj_0"
+on storage.objects;
+
+drop policy if exists
+  "Authenticated users can delete receipts 1lnm9mj_0"
+on storage.objects;
+
+
+drop policy if exists
+  "House members can read receipts"
+on storage.objects;
+
+drop policy if exists
+  "House members can upload own receipts"
+on storage.objects;
+
+drop policy if exists
+  "House members can delete receipts"
+on storage.objects;
+
+drop policy if exists
+  "House members can view payment QR"
+on storage.objects;
+
+drop policy if exists
+  "House members can read avatars"
+on storage.objects;
+
+
+create policy "House members can read receipts"
+on storage.objects
+for select
+to authenticated
+using (
+  bucket_id = 'receipts'
+  and public.is_house_member(
+    ((storage.foldername(name))[1])::uuid
+  )
+);
+
+
+create policy "House members can upload own receipts"
+on storage.objects
+for insert
+to authenticated
+with check (
+  bucket_id = 'receipts'
+
+  and public.is_house_member(
+    ((storage.foldername(name))[1])::uuid
+  )
+
+  and
+    (storage.foldername(name))[2]
+    = auth.uid()::text
+);
+
+
+create policy "House members can delete receipts"
+on storage.objects
+for delete
+to authenticated
+using (
+  bucket_id = 'receipts'
+  and public.is_house_member(
+    ((storage.foldername(name))[1])::uuid
+  )
+);
+
+
+-- ============================================================
+-- PAYMENT QR
+-- Structure:
+-- payment-qrs/<user_id>/<file>
+--
+-- Owner can read own QR.
+-- Housemates can read each other's QR.
+-- ============================================================
+
+drop policy if exists
+  "House members can view payment QR"
+on storage.objects;
+
+
+create policy "House members can view payment QR"
+on storage.objects
+for select
+to authenticated
+using (
+  bucket_id = 'payment-qrs'
+  and (
+    (storage.foldername(name))[1]
+      = auth.uid()::text
+
+    or public.shares_house_with_user(
+      ((storage.foldername(name))[1])::uuid
+    )
+  )
+);
+
+
+-- ============================================================
+-- AVATARS
+-- Structure:
+-- avatars/<user_id>/<file>
+--
+-- Owner can read own avatar.
+-- Users sharing a house can read it.
+-- ============================================================
+
+drop policy if exists
+  "Authenticated users can read avatars"
+on storage.objects;
+
+
+create policy "House members can read avatars"
+on storage.objects
+for select
+to authenticated
+using (
+  bucket_id = 'avatars'
+  and (
+    (storage.foldername(name))[1]
+      = auth.uid()::text
+
+    or public.shares_house_with_user(
+      ((storage.foldername(name))[1])::uuid
+    )
+  )
+);
+
+commit;

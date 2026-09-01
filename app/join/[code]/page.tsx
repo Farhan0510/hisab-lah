@@ -96,14 +96,14 @@ export default async function JoinHousePage({
   }
 
   const {
-    data: availableMembers = [],
-  } = await supabase.rpc(
-    "get_unclaimed_house_members",
-    {
-      lookup_house_id:
-        house.id,
-    }
-  );
+  data: availableMembers = [],
+} = await supabase.rpc(
+  "get_unclaimed_house_members",
+  {
+    lookup_house_id: house.id,
+    lookup_code: normalizedCode,
+  }
+);
 
   return (
     <main className="min-h-screen bg-[var(--background)] px-5 py-8 text-[var(--text-primary)]">
