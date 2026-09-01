@@ -1,31 +1,38 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { savePaymentMethod } from "./actions";
 
-type ExistingMethod =
-  | {
-      id: string;
-      provider: string;
-      qr_path: string;
-    }
-  | null;
+type ExistingMethod = {
+  id: string;
+  provider: string;
+  qr_path: string;
+  qrSignedUrl: string | null;
+};
 
 const initialState = {
   error: null as string | null,
 };
 
+const providerLabels: Record<string, string> = {
+  duitnow: "DuitNow",
+  maybank: "Maybank",
+  tng: "Touch 'n Go",
+  other: "Other",
+};
+
 export default function PaymentMethodForm({
   houseId,
   memberId,
-  existingMethod,
-  qrSignedUrl,
+  existingMethods,
 }: {
   houseId: string;
   memberId: string;
-  existingMethod: ExistingMethod;
-  qrSignedUrl: string | null;
+  existingMethods: ExistingMethod[];
 }) {
+  const [provider, setProvider] =
+    useState("duitnow");
+
   const boundAction = savePaymentMethod.bind(
     null,
     houseId,
@@ -38,40 +45,32 @@ export default function PaymentMethodForm({
       initialState
     );
 
+  const existingMethod =
+    existingMethods.find(
+      (method) =>
+        method.provider === provider
+    ) ?? null;
+
+  const providerLabel =
+    providerLabels[provider] ??
+    provider;
+
   return (
     <form
       action={formAction}
       className="mt-6 space-y-5"
     >
-      {/* CURRENT QR */}
+      {/* HEADER */}
 
-      {qrSignedUrl && (
-        <section className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-semibold">
-                Current QR
-              </p>
+      <section className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <p className="text-sm font-semibold">
+          Add or update payment QR
+        </p>
 
-              <p className="mt-1 text-xs text-[var(--text-muted)]">
-                This is what roommates will see when paying you.
-              </p>
-            </div>
-
-            <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[10px] font-medium text-[var(--accent)]">
-              Active
-            </span>
-          </div>
-
-          <div className="mt-4 overflow-hidden rounded-[16px] border border-[var(--border)] bg-white p-4">
-            <img
-              src={qrSignedUrl}
-              alt="Current payment QR"
-              className="mx-auto max-h-80 w-full object-contain"
-            />
-          </div>
-        </section>
-      )}
+        <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+          Keep a separate QR for each payment provider you use.
+        </p>
+      </section>
 
       {/* PROVIDER */}
 
@@ -81,13 +80,16 @@ export default function PaymentMethodForm({
         </label>
 
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-          Choose the service this QR belongs to.
+          Choose which payment method this QR belongs to.
         </p>
 
         <select
           name="provider"
-          defaultValue={
-            existingMethod?.provider || "duitnow"
+          value={provider}
+          onChange={(event) =>
+            setProvider(
+              event.target.value
+            )
           }
           className="mt-4 w-full rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
         >
@@ -107,15 +109,61 @@ export default function PaymentMethodForm({
             Other
           </option>
         </select>
+
+        {existingMethod ? (
+          <div className="mt-3 rounded-[12px] border border-[var(--accent)]/20 bg-[var(--accent-soft)] px-3 py-2.5">
+            <p className="text-xs text-[var(--accent)]">
+              {providerLabel} QR already saved
+            </p>
+          </div>
+        ) : (
+          <div className="mt-3 rounded-[12px] border border-[var(--border)] bg-[var(--background)] px-3 py-2.5">
+            <p className="text-xs text-[var(--text-muted)]">
+              No {providerLabel} QR saved yet
+            </p>
+          </div>
+        )}
       </section>
+
+      {/* EXISTING QR FOR SELECTED PROVIDER */}
+
+      {existingMethod?.qrSignedUrl && (
+        <section className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold">
+                Current {providerLabel} QR
+              </p>
+
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                Upload another image below if you want to replace it.
+              </p>
+            </div>
+
+            <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[10px] font-medium text-[var(--accent)]">
+              Active
+            </span>
+          </div>
+
+          <div className="mt-4 overflow-hidden rounded-[16px] border border-[var(--border)] bg-white p-4">
+            <img
+              src={
+                existingMethod.qrSignedUrl
+              }
+              alt={`${providerLabel} payment QR`}
+              className="mx-auto max-h-80 w-full object-contain"
+            />
+          </div>
+        </section>
+      )}
 
       {/* QR UPLOAD */}
 
       <section className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
         <label className="text-sm font-semibold">
           {existingMethod
-            ? "Replace QR image"
-            : "Upload QR image"}
+            ? `Replace ${providerLabel} QR`
+            : `Upload ${providerLabel} QR`}
         </label>
 
         <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
@@ -124,6 +172,7 @@ export default function PaymentMethodForm({
 
         <div className="mt-4 rounded-[14px] border border-dashed border-[var(--border-strong)] bg-[var(--background)] p-4">
           <input
+            key={provider}
             name="qr"
             type="file"
             accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
@@ -133,7 +182,7 @@ export default function PaymentMethodForm({
 
         {existingMethod && (
           <p className="mt-3 text-xs leading-5 text-[var(--text-muted)]">
-            Leave this empty if you only want to change the provider.
+            Leave this empty if you want to keep the current {providerLabel} QR.
           </p>
         )}
       </section>
@@ -158,8 +207,8 @@ export default function PaymentMethodForm({
         {pending
           ? "Saving..."
           : existingMethod
-          ? "Save changes"
-          : "Save payment QR"}
+          ? `Save ${providerLabel}`
+          : `Add ${providerLabel} QR`}
       </button>
     </form>
   );

@@ -2,7 +2,19 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import PaymentMethodForm from "./payment-method-form";
+import { deletePaymentMethod } from "./actions";
 import BottomNav from "../bottom-nav";
+import DeletePaymentMethodButton from "./delete-payment-method-button";
+
+type PaymentMethod = {
+  id: string;
+  provider: string;
+  qr_path: string;
+};
+
+type PaymentMethodWithUrl = PaymentMethod & {
+  qrSignedUrl: string | null;
+};
 
 export default async function PaymentMethodPage({
   params,
@@ -11,8 +23,7 @@ export default async function PaymentMethodPage({
 }) {
   const { id } = await params;
 
-  const supabase =
-    await createClient();
+  const supabase = await createClient();
 
   // =========================================
   // USER
@@ -30,12 +41,11 @@ export default async function PaymentMethodPage({
   // HOUSE
   // =========================================
 
-  const { data: house } =
-    await supabase
-      .from("houses")
-      .select("id, name")
-      .eq("id", id)
-      .single();
+  const { data: house } = await supabase
+    .from("houses")
+    .select("id, name")
+    .eq("id", id)
+    .single();
 
   if (!house) {
     redirect("/dashboard");
@@ -45,13 +55,9 @@ export default async function PaymentMethodPage({
   // CURRENT MEMBER
   // =========================================
 
-  const {
-    data: currentMember,
-  } = await supabase
+  const { data: currentMember } = await supabase
     .from("house_members")
-    .select(
-      "id, display_name"
-    )
+    .select("id, display_name")
     .eq("house_id", id)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -61,15 +67,13 @@ export default async function PaymentMethodPage({
   }
 
   // =========================================
-  // CURRENT PAYMENT METHOD
+  // CURRENT PAYMENT METHODS
   // =========================================
 
   const {
-    data: paymentMethod,
+    data: paymentMethodsData = [],
   } = await supabase
-    .from(
-      "member_payment_methods"
-    )
+    .from("member_payment_methods")
     .select(
       `
       id,
@@ -77,38 +81,39 @@ export default async function PaymentMethodPage({
       qr_path
       `
     )
-    .eq(
-      "house_member_id",
-      currentMember.id
-    )
-    .maybeSingle();
+    .eq("house_member_id", currentMember.id)
+    .order("created_at", {
+      ascending: true,
+    });
+
+  const paymentMethods =
+    paymentMethodsData as PaymentMethod[];
 
   // =========================================
-  // SIGNED QR URL
+  // SIGNED QR URLS
   // =========================================
 
-  let qrSignedUrl:
-    | string
-    | null = null;
+  const paymentMethodsWithUrls:
+    PaymentMethodWithUrl[] =
+    await Promise.all(
+      paymentMethods.map(
+        async (method) => {
+          const { data } =
+            await supabase.storage
+              .from("payment-qrs")
+              .createSignedUrl(
+                method.qr_path,
+                60 * 10
+              );
 
-  if (
-    paymentMethod?.qr_path
-  ) {
-    const { data } =
-      await supabase.storage
-        .from(
-          "payment-qrs"
-        )
-        .createSignedUrl(
-          paymentMethod.qr_path,
-          60 * 10
-        );
-
-    if (data?.signedUrl) {
-      qrSignedUrl =
-        data.signedUrl;
-    }
-  }
+          return {
+            ...method,
+            qrSignedUrl:
+              data?.signedUrl ?? null,
+          };
+        }
+      )
+    );
 
   // =========================================
   // PAGE
@@ -139,7 +144,7 @@ export default async function PaymentMethodPage({
           </h1>
 
           <p className="mt-1 text-sm leading-6 text-[var(--text-muted)]">
-            Add the QR roommates should use when paying you back.
+            Add the QR codes roommates should use when paying you back.
           </p>
         </header>
 
@@ -151,30 +156,97 @@ export default async function PaymentMethodPage({
           </p>
 
           <p className="mt-1 text-sm font-semibold">
-            {
-              currentMember.display_name
-            }
+            {currentMember.display_name}
           </p>
         </section>
+
+        {/* EXISTING METHODS */}
+
+        {paymentMethodsWithUrls.length > 0 && (
+          <section className="mt-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
+                  Saved payment methods
+                </h2>
+
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  You can keep a separate QR for each provider.
+                </p>
+              </div>
+
+              <span className="text-xs text-[var(--text-muted)]">
+                {paymentMethodsWithUrls.length}
+              </span>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              {paymentMethodsWithUrls.map(
+                (method) => (
+                  <div
+                    key={method.id}
+                    className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold capitalize">
+                          {method.provider === "tng"
+                            ? "Touch 'n Go"
+                            : method.provider}
+                        </p>
+
+                        <p className="mt-1 text-xs text-[var(--text-muted)]">
+                          Saved QR
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+  <span className="rounded-full border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-3 py-1 text-[10px] font-medium text-[var(--accent)]">
+    Active
+  </span>
+
+  <form
+  action={deletePaymentMethod.bind(
+    null,
+    id,
+    currentMember.id,
+    method.id
+  )}
+>
+  <DeletePaymentMethodButton
+    provider={method.provider}
+  />
+</form>
+</div>
+                    </div>
+
+                    {method.qrSignedUrl && (
+                      <div className="mt-4 overflow-hidden rounded-[16px] border border-[var(--border)] bg-white p-3">
+                        <img
+                          src={method.qrSignedUrl}
+                          alt={`${method.provider} payment QR`}
+                          className="mx-auto h-auto w-full max-w-[260px] object-contain"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )
+              )}
+            </div>
+          </section>
+        )}
 
         {/* FORM */}
 
         <PaymentMethodForm
           houseId={id}
-          memberId={
-            currentMember.id
-          }
-          existingMethod={
-            paymentMethod
-          }
-          qrSignedUrl={
-            qrSignedUrl
+          memberId={currentMember.id}
+          existingMethods={
+            paymentMethodsWithUrls
           }
         />
 
-        <BottomNav
-          houseId={id}
-        />
+        <BottomNav houseId={id} />
       </div>
     </main>
   );

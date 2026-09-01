@@ -8,6 +8,73 @@ export type PaymentMethodState = {
   error: string | null;
 };
 
+
+export async function deletePaymentMethod(
+  houseId: string,
+  memberId: string,
+  methodId: string
+) {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { data: member } = await supabase
+    .from("house_members")
+    .select("id, house_id, user_id")
+    .eq("id", memberId)
+    .eq("house_id", houseId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (!member) {
+    throw new Error(
+      "You can only manage your own payment methods."
+    );
+  }
+
+  const { data: method } = await supabase
+    .from("member_payment_methods")
+    .select("id, qr_path")
+    .eq("id", methodId)
+    .eq("house_member_id", memberId)
+    .eq("created_by", user.id)
+    .maybeSingle();
+
+  if (!method) {
+    throw new Error(
+      "Payment method not found."
+    );
+  }
+
+  const { error: deleteError } = await supabase
+    .from("member_payment_methods")
+    .delete()
+    .eq("id", method.id);
+
+  if (deleteError) {
+    throw new Error(
+      deleteError.message ||
+        "Could not delete payment method."
+    );
+  }
+
+  if (method.qr_path) {
+    await supabase.storage
+      .from("payment-qrs")
+      .remove([method.qr_path]);
+  }
+
+  revalidatePath(`/house/${houseId}`);
+  revalidatePath(`/house/${houseId}/balances`);
+  revalidatePath(`/house/${houseId}/payment-method`);
+}
+
 export async function savePaymentMethod(
   houseId: string,
   memberId: string,
@@ -15,6 +82,7 @@ export async function savePaymentMethod(
   formData: FormData
 ): Promise<PaymentMethodState> {
   const supabase = await createClient();
+  
 
   const {
     data: { user },
@@ -35,6 +103,8 @@ export async function savePaymentMethod(
     };
   }
 
+  
+
   // =========================================
   // VERIFY MEMBER BELONGS TO CURRENT USER
   // =========================================
@@ -54,13 +124,14 @@ export async function savePaymentMethod(
   }
 
   // =========================================
-  // EXISTING METHOD
+  // EXISTING METHOD FOR THIS PROVIDER
   // =========================================
 
   const { data: existingMethod } = await supabase
     .from("member_payment_methods")
-    .select("id, qr_path")
+    .select("id, provider, qr_path")
     .eq("house_member_id", memberId)
+    .eq("provider", provider)
     .maybeSingle();
 
   let finalQrPath = existingMethod?.qr_path || null;
@@ -119,24 +190,23 @@ export async function savePaymentMethod(
   }
 
   // =========================================
-  // REQUIRE QR FOR FIRST SETUP
+  // REQUIRE QR FOR NEW PROVIDER
   // =========================================
 
   if (!finalQrPath) {
     return {
-      error: "Please upload a QR image.",
+      error: `Please upload a QR image for ${provider}.`,
     };
   }
 
   // =========================================
-  // SAVE / UPDATE PAYMENT METHOD
+  // SAVE / UPDATE THIS PROVIDER
   // =========================================
 
   if (existingMethod) {
     const { error: updateError } = await supabase
       .from("member_payment_methods")
       .update({
-        provider,
         qr_path: finalQrPath,
         updated_at: new Date().toISOString(),
       })

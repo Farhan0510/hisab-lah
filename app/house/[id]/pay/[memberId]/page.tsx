@@ -24,6 +24,16 @@ function initials(name: string) {
     .toUpperCase();
 }
 
+type PaymentMethod = {
+  id: string;
+  provider: string;
+  qr_path: string;
+};
+
+type PaymentMethodWithUrl = PaymentMethod & {
+  qrUrl: string | null;
+};
+
 export default async function PayMemberPage({
   params,
   searchParams,
@@ -34,6 +44,7 @@ export default async function PayMemberPage({
   }>;
   searchParams: Promise<{
     amount?: string;
+    provider?: string;
   }>;
 }) {
   const { id, memberId } = await params;
@@ -102,40 +113,80 @@ export default async function PayMemberPage({
   }
 
   // =========================================
-  // PAYMENT METHOD
+  // PAYMENT METHODS
   // =========================================
 
-  const { data: paymentMethod } = await supabase
+  const {
+    data: paymentMethodsData = [],
+  } = await supabase
     .from("member_payment_methods")
     .select(
       `
+      id,
       provider,
       qr_path
       `
     )
     .eq("house_member_id", receiver.id)
-    .maybeSingle();
+    .order("created_at", {
+      ascending: true,
+    });
 
-  if (!paymentMethod) {
+  const paymentMethods =
+    paymentMethodsData as PaymentMethod[];
+
+  if (paymentMethods.length === 0) {
     redirect(`/house/${id}/balances`);
   }
 
   // =========================================
-  // SIGNED QR
+  // SIGNED QR URLS
   // =========================================
 
-  const { data: signedData } = await supabase.storage
-    .from("payment-qrs")
-    .createSignedUrl(
-      paymentMethod.qr_path,
-      60 * 10
+  const paymentMethodsWithUrls:
+    PaymentMethodWithUrl[] =
+    await Promise.all(
+      paymentMethods.map(
+        async (method) => {
+          const { data } =
+            await supabase.storage
+              .from("payment-qrs")
+              .createSignedUrl(
+                method.qr_path,
+                60 * 10
+              );
+
+          return {
+            ...method,
+            qrUrl:
+              data?.signedUrl ?? null,
+          };
+        }
+      )
     );
 
-  const qrUrl = signedData?.signedUrl || null;
+  const usableMethods =
+    paymentMethodsWithUrls.filter(
+      (method) => method.qrUrl
+    );
 
-  if (!qrUrl) {
+  if (usableMethods.length === 0) {
     redirect(`/house/${id}/balances`);
   }
+
+  // =========================================
+  // SELECTED PROVIDER
+  // =========================================
+
+  const requestedProvider =
+    query.provider?.toLowerCase();
+
+  const selectedMethod =
+    usableMethods.find(
+      (method) =>
+        method.provider ===
+        requestedProvider
+    ) ?? usableMethods[0];
 
   // =========================================
   // AMOUNT
@@ -144,9 +195,13 @@ export default async function PayMemberPage({
   const parsedAmount = Number(query.amount);
 
   const amount =
-    Number.isFinite(parsedAmount) && parsedAmount > 0
+    Number.isFinite(parsedAmount) &&
+    parsedAmount > 0
       ? parsedAmount
       : null;
+
+  const basePayUrl =
+    `/house/${id}/pay/${memberId}`;
 
   // =========================================
   // PAGE
@@ -177,7 +232,8 @@ export default async function PayMemberPage({
           </h1>
 
           <p className="mt-1 text-sm leading-6 text-[var(--text-muted)]">
-            Scan their payment QR, complete the transfer, then record it in Hisab Lah.
+            Choose a payment method, scan the QR, complete the transfer,
+            then record it in Hisab Lah.
           </p>
         </header>
 
@@ -192,7 +248,8 @@ export default async function PayMemberPage({
             <p
               className="mt-1 text-[32px] font-semibold tracking-[-0.04em] text-[var(--danger)]"
               style={{
-                fontVariantNumeric: "tabular-nums",
+                fontVariantNumeric:
+                  "tabular-nums",
               }}
             >
               {money(amount)}
@@ -204,21 +261,78 @@ export default async function PayMemberPage({
           </section>
         )}
 
+        {/* PAYMENT METHOD SELECTOR */}
+
+        {usableMethods.length > 1 && (
+          <section className="mt-5 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <p className="text-sm font-semibold">
+              Payment method
+            </p>
+
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Choose how you want to pay.
+            </p>
+
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              {usableMethods.map(
+                (method) => {
+                  const selected =
+                    method.id ===
+                    selectedMethod.id;
+
+                  const href =
+                    `${basePayUrl}?provider=${encodeURIComponent(
+                      method.provider
+                    )}${
+                      amount
+                        ? `&amount=${encodeURIComponent(
+                            String(amount)
+                          )}`
+                        : ""
+                    }`;
+
+                  return (
+                    <Link
+                      key={method.id}
+                      href={href}
+                      className={`rounded-[14px] border px-3 py-3 text-center text-sm font-semibold transition ${
+                        selected
+                          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                          : "border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+                      }`}
+                    >
+                      {providerLabel(
+                        method.provider
+                      )}
+                    </Link>
+                  );
+                }
+              )}
+            </div>
+          </section>
+        )}
+
         {/* RECEIVER + QR */}
 
         <section className="mt-5 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[11px] font-semibold text-[var(--text-secondary)]">
-              {initials(receiver.display_name)}
+              {initials(
+                receiver.display_name
+              )}
             </div>
 
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">
-                {receiver.display_name}
+                {
+                  receiver.display_name
+                }
               </p>
 
               <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                {providerLabel(paymentMethod.provider)}
+                {providerLabel(
+                  selectedMethod.provider
+                )}
               </p>
             </div>
 
@@ -229,8 +343,12 @@ export default async function PayMemberPage({
 
           <div className="mt-4 overflow-hidden rounded-[16px] bg-white p-4">
             <img
-              src={qrUrl}
-              alt={`${receiver.display_name} payment QR`}
+              src={
+                selectedMethod.qrUrl!
+              }
+              alt={`${receiver.display_name} ${providerLabel(
+                selectedMethod.provider
+              )} payment QR`}
               className="mx-auto w-full max-w-sm object-contain"
             />
           </div>
@@ -261,7 +379,9 @@ export default async function PayMemberPage({
 
           <Link
             href={`/house/${id}/settlements/new?from=${currentMember.id}&to=${receiver.id}${
-              amount ? `&amount=${amount}` : ""
+              amount
+                ? `&amount=${amount}`
+                : ""
             }`}
             className="rounded-[14px] bg-[var(--accent)] py-3.5 text-center text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
           >

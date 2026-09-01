@@ -2083,4 +2083,39 @@ using (
   )
 );
 
+
+
+-- ============================================================
+-- MULTIPLE PAYMENT METHODS PER MEMBER
+-- ============================================================
+
+alter table public.member_payment_methods
+drop constraint if exists member_payment_methods_house_member_id_key;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint c
+    where c.conname =
+      'member_payment_methods_house_member_provider_key'
+      and c.conrelid =
+        'public.member_payment_methods'::regclass
+      and c.contype = 'u'
+  ) then
+    alter table public.member_payment_methods
+    add constraint member_payment_methods_house_member_provider_key
+    unique (
+      house_member_id,
+      provider
+    );
+  end if;
+end $$;
+
+
+
+
+
+
+
 commit;

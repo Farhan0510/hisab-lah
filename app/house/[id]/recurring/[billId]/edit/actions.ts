@@ -1412,6 +1412,7 @@ export async function createExpenseFromRecurringBill(
         bill.paid_by,
       split_method:
         bill.split_method,
+        balance_group: "big_bill",
       expense_date:
         expectedDueDate,
       notes:
