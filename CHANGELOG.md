@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- `supabase/migrations/20260101_baseline_schema.sql`: schema-only baseline (tables, FKs, indexes, triggers, RLS, policies, grants, buckets) generated from the production catalogs; the hardening migration was not a full schema.
+- `supabase/migrations/20260101_baseline_schema.sql`: schema-only baseline (tables, FKs, indexes, triggers, RLS, policies, grants, buckets) generated from the production catalogs (applied to staging and verified identical to production); the hardening migration was not a full schema.
 - Offline page (`/offline`) served by the service worker when a navigation fails.
 - "New version available — Refresh" toast that activates the waiting service worker and reloads.
 - Manifest `id`, `scope`, `lang` and `categories`.
