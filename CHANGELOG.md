@@ -3,8 +3,17 @@
 ## Unreleased
 
 ### Added
+- Offline page (`/offline`) served by the service worker when a navigation fails.
+- "New version available — Refresh" toast that activates the waiting service worker and reloads.
+- Manifest `id`, `scope`, `lang` and `categories`.
 - CLAUDE.md with commands, architecture and change-logging rules.
 - CHANGELOG.md.
 
 ### Changed
+- Service worker rewritten: network-only navigations, cache-first capped `/_next/static/`, stale-while-revalidate icons/manifest; never caches pages, RSC, API or cross-origin (Supabase) requests.
+- Service worker cache name and registration URL are tied to the build ID (git SHA); no more auto `skipWaiting`/`clients.claim`.
+- Safe-area insets applied to the page body and BottomNav (top/left/right/bottom).
 - Refreshed PWA icons (apple-touch, 192, 512, 512 maskable) in `public/icons/`.
+
+### Removed
+- Unused Next.js starter SVGs from `public/`.

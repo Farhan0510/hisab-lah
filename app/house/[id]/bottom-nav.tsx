@@ -166,10 +166,14 @@ export default function BottomNav({
   return (
     <nav className="fixed inset-x-0 bottom-0 z-50 border-t border-[var(--border)] bg-[rgba(11,13,16,0.88)] backdrop-blur-xl">
       <div
-        className="mx-auto grid max-w-md grid-cols-5 items-end px-2 pt-2"
+        className="mx-auto grid max-w-md grid-cols-5 items-end pt-2"
         style={{
           paddingBottom:
             "max(10px, env(safe-area-inset-bottom))",
+          paddingLeft:
+            "max(8px, env(safe-area-inset-left))",
+          paddingRight:
+            "max(8px, env(safe-area-inset-right))",
         }}
       >
         {/* HOME */}

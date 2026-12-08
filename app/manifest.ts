@@ -6,7 +6,11 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "Hisab Lah",
     description:
       "Split household expenses, payments and recurring bills with roommates.",
+    id: "/",
     start_url: "/",
+    scope: "/",
+    lang: "en",
+    categories: ["finance", "productivity"],
     display: "standalone",
     background_color: "#0b0c0e",
     theme_color: "#0b0c0e",
