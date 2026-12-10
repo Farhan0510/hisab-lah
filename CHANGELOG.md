@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `supabase/migrations/20261210_perf_indexes.sql`: indexes on audit_logs(house_id, created_at), expense_comments(expense_id, created_at), recurring_bills(house_id, next_due_date), expenses(house_id, expense_date, created_at).
 - Loading skeletons (`loading.tsx`) for the dashboard and house routes, so navigation responds instantly and dynamic routes can prefetch.
 - `supabase/migrations/20260101_baseline_schema.sql`: schema-only baseline (tables, FKs, indexes, triggers, RLS, policies, grants, buckets) generated from the production catalogs (applied to staging and verified identical to production); the hardening migration was not a full schema.
 - Offline page (`/offline`) served by the service worker when a navigation fails.
