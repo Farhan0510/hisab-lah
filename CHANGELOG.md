@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Security: house owners can only insert their own owner row or placeholder members, not arbitrary user_ids (`20261211_house_members_insert_scope.sql`).
 - Security: new payments must be inserted as `pending` with no confirmation metadata, and `settlements.status` defaults to `pending` (`20261211_settlements_insert_pending_only.sql`).
 - Security: members can no longer move their membership to another house, change their role or relink user_id (`20261211_lock_house_member_updates.sql` trigger + tightened own-row policy).
 
