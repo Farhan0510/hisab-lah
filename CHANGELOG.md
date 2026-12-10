@@ -16,6 +16,7 @@
 - Service worker cache name and registration URL are tied to the build ID (git SHA); no more auto `skipWaiting`/`clients.claim`.
 - Safe-area insets applied to the page body and BottomNav (top/left/right/bottom).
 - Refreshed PWA icons (apple-touch, 192, 512, 512 maskable) in `public/icons/`.
+- Maskable icon regenerated with ~20% padding on the app background so Android masks no longer crop it (`scripts/generate-maskable-icon.mjs`).
 
 ### Removed
 - Unused Next.js starter SVGs from `public/`.
