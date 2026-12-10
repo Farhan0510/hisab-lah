@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { signAvatarUrls } from "@/lib/signed-urls";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import LogoutButton from "./logout-button";
@@ -237,6 +238,15 @@ const avatarUrlByMemberId =
     string
   >();
 
+// One request for all avatars; URLs are reused per
+// viewer so the browser can cache the images.
+const signedAvatarUrls =
+  await signAvatarUrls(
+    supabase,
+    user.id,
+    [...avatarPathByUserId.values()]
+  );
+
 for (
   const member of members
 ) {
@@ -253,18 +263,15 @@ for (
     continue;
   }
 
-  const { data } =
-    await supabase.storage
-      .from("avatars")
-      .createSignedUrl(
-        avatarPath,
-        60 * 60
-      );
+  const signedUrl =
+    signedAvatarUrls.get(
+      avatarPath
+    );
 
-  if (data?.signedUrl) {
+  if (signedUrl) {
     avatarUrlByMemberId.set(
       member.id,
-      data.signedUrl
+      signedUrl
     );
   }
 }
@@ -282,17 +289,19 @@ for (
   | null = null;
 
 if (profile?.avatar_url) {
-  const { data } =
-    await supabase.storage
-      .from("avatars")
-      .createSignedUrl(
-        profile.avatar_url,
-        60 * 60
-      );
+  // Usually a cache hit: the member batch above
+  // already signed this path for this viewer.
+  const signedUrl = (
+    await signAvatarUrls(
+      supabase,
+      user.id,
+      [profile.avatar_url]
+    )
+  ).get(profile.avatar_url);
 
-  if (data?.signedUrl) {
+  if (signedUrl) {
     avatarSignedUrl =
-      data.signedUrl;
+      signedUrl;
   }
 }
 

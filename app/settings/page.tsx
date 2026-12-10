@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { signAvatarUrls } from "@/lib/signed-urls";
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
@@ -77,16 +78,14 @@ export default async function AccountSettingsPage() {
     | null = null;
 
   if (profile?.avatar_url) {
-    const { data } =
-      await supabase.storage
-        .from("avatars")
-        .createSignedUrl(
-          profile.avatar_url,
-          60 * 60
-        );
-
     avatarSignedUrl =
-      data?.signedUrl ??
+      (
+        await signAvatarUrls(
+          supabase,
+          user.id,
+          [profile.avatar_url]
+        )
+      ).get(profile.avatar_url) ??
       null;
   }
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { signPrivateUrls } from "@/lib/signed-urls";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "../../bottom-nav";
@@ -165,23 +166,22 @@ export default async function PayMemberPage({
 
   const paymentMethodsWithUrls:
     PaymentMethodWithUrl[] =
-    await Promise.all(
+    await signPrivateUrls(
+      supabase,
+      "payment-qrs",
       paymentMethods.map(
-        async (method) => {
-          const { data } =
-            await supabase.storage
-              .from("payment-qrs")
-              .createSignedUrl(
-                method.qr_path,
-                60 * 10
-              );
-
-          return {
-            ...method,
-            qrUrl:
-              data?.signedUrl ?? null,
-          };
-        }
+        (method) => method.qr_path
+      ),
+      60 * 10
+    ).then((signed) =>
+      paymentMethods.map(
+        (method) => ({
+          ...method,
+          qrUrl:
+            signed.get(
+              method.qr_path
+            ) ?? null,
+        })
       )
     );
 

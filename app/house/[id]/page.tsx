@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { signAvatarUrls } from "@/lib/signed-urls";
 import { createClient } from "@/lib/supabase/server";
 import { separateEmbeddedSplits } from "@/lib/expense-splits";
 import { redirect } from "next/navigation";
@@ -569,6 +570,15 @@ const confirmedSettlements =
       string
     >();
 
+  // One request for all avatars; URLs are reused per
+  // viewer so the browser can cache the images.
+  const signedAvatarUrls =
+    await signAvatarUrls(
+      supabase,
+      user.id,
+      [...avatarPathByUserId.values()]
+    );
+
   for (const member of members) {
     if (!member.user_id) {
       continue;
@@ -583,18 +593,15 @@ const confirmedSettlements =
       continue;
     }
 
-    const { data } =
-      await supabase.storage
-        .from("avatars")
-        .createSignedUrl(
-          avatarPath,
-          60 * 60
-        );
+    const signedUrl =
+      signedAvatarUrls.get(
+        avatarPath
+      );
 
-    if (data?.signedUrl) {
+    if (signedUrl) {
       avatarUrlByMemberId.set(
         member.id,
-        data.signedUrl
+        signedUrl
       );
     }
   }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { signAvatarUrls } from "@/lib/signed-urls";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { separateEmbeddedSplits } from "@/lib/expense-splits";
@@ -106,16 +107,16 @@ export default async function DashboardPage({
     allSettlements,
   ] = await Promise.all([
     profile?.avatar_url
-      ? supabase.storage
-          .from("avatars")
-          .createSignedUrl(
-            profile.avatar_url,
-            60 * 60
-          )
-          .then(
-            ({ data }) =>
-              data?.signedUrl ?? null
-          )
+      ? signAvatarUrls(
+          supabase,
+          user.id,
+          [profile.avatar_url]
+        ).then(
+          (urls) =>
+            urls.get(
+              profile.avatar_url
+            ) ?? null
+        )
       : Promise.resolve(null),
 
     hasHouses

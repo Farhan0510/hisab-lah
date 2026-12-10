@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { signAvatarUrls } from "@/lib/signed-urls";
 import { separateEmbeddedSplits } from "@/lib/expense-splits";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
@@ -311,6 +312,15 @@ export default async function BalancesPage({
       string
     >();
 
+  // One request for all avatars; URLs are reused per
+  // viewer so the browser can cache the images.
+  const signedAvatarUrls =
+    await signAvatarUrls(
+      supabase,
+      user.id,
+      [...avatarPathByUserId.values()]
+    );
+
   for (const member of members) {
     if (!member.user_id) {
       continue;
@@ -325,18 +335,15 @@ export default async function BalancesPage({
       continue;
     }
 
-    const { data } =
-      await supabase.storage
-        .from("avatars")
-        .createSignedUrl(
-          avatarPath,
-          60 * 60
-        );
+    const signedUrl =
+      signedAvatarUrls.get(
+        avatarPath
+      );
 
-    if (data?.signedUrl) {
+    if (signedUrl) {
       avatarUrlByMemberId.set(
         member.id,
-        data.signedUrl
+        signedUrl
       );
     }
   }

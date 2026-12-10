@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { signAvatarUrls } from "@/lib/signed-urls";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "../bottom-nav";
@@ -507,6 +508,18 @@ export default async function ActivityPage({
       string
     >();
 
+  // One request for all avatars; URLs are reused per
+  // viewer so the browser can cache the images.
+  const signedAvatarUrls =
+    await signAvatarUrls(
+      supabase,
+      user.id,
+      avatarProfiles.map(
+        (profile) =>
+          profile.avatar_url
+      )
+    );
+
   for (
     const profile
     of avatarProfiles
@@ -515,18 +528,15 @@ export default async function ActivityPage({
       continue;
     }
 
-    const { data } =
-      await supabase.storage
-        .from("avatars")
-        .createSignedUrl(
-          profile.avatar_url,
-          60 * 60
-        );
+    const signedUrl =
+      signedAvatarUrls.get(
+        profile.avatar_url
+      );
 
-    if (data?.signedUrl) {
+    if (signedUrl) {
       avatarUrlByUserId.set(
         profile.id,
-        data.signedUrl
+        signedUrl
       );
     }
   }
