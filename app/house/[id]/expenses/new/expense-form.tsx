@@ -10,14 +10,11 @@ import {
 
 import { createExpense } from "./actions";
 
-import {
-  scanReceipt,
-  type ReceiptOcrResult,
+// The OCR client + receipt parser (~3k lines) and the image
+// preparation helpers are loaded only when a receipt is picked.
+import type {
+  ReceiptOcrResult,
 } from "@/lib/receipt-ocr";
-
-import {
-  prepareReceiptImage,
-} from "@/lib/receipt-image";
 
 import { useRouter } from "next/navigation";
 
@@ -310,6 +307,11 @@ const [
   );
 
   try {
+    const { scanReceipt } =
+      await import(
+        "@/lib/receipt-ocr"
+      );
+
     const result =
       await scanReceipt(
         file,
@@ -655,6 +657,11 @@ setOcrStatus("");
     );
 
     try {
+      const { prepareReceiptImage } =
+        await import(
+          "@/lib/receipt-image"
+        );
+
       const prepared =
   await prepareReceiptImage(
     file
