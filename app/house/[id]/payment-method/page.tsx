@@ -26,12 +26,37 @@ export default async function PaymentMethodPage({
   const supabase = await createClient();
 
   // =========================================
+  // DATA (one round trip)
+  // =========================================
+  //
+  // These need only the house id, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user.
+
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select("id, name")
+      .eq("id", id)
+      .single(),
+
+    supabase
+      .from("house_members")
+      .select("id, display_name, user_id")
+      .eq("house_id", id),
+  ]);
+
+  // =========================================
   // USER
   // =========================================
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   if (!user) {
     redirect("/login");
@@ -41,12 +66,6 @@ export default async function PaymentMethodPage({
   // HOUSE
   // =========================================
 
-  const { data: house } = await supabase
-    .from("houses")
-    .select("id, name")
-    .eq("id", id)
-    .single();
-
   if (!house) {
     redirect("/dashboard");
   }
@@ -55,12 +74,13 @@ export default async function PaymentMethodPage({
   // CURRENT MEMBER
   // =========================================
 
-  const { data: currentMember } = await supabase
-    .from("house_members")
-    .select("id, display_name")
-    .eq("house_id", id)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  // (house_id, user_id) is unique, so this matches
+  // the previous `.eq("user_id", user.id)` lookup.
+  const currentMember = (
+    membersData ?? []
+  ).find(
+    (member) => member.user_id === user.id
+  );
 
   if (!currentMember) {
     redirect("/dashboard");

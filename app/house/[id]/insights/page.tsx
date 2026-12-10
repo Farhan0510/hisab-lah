@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { separateEmbeddedSplits } from "@/lib/expense-splits";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "../bottom-nav";
@@ -142,50 +143,6 @@ export default async function InsightsPage({
     await createClient();
 
   // =========================================
-  // USER
-  // =========================================
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
-
-  // =========================================
-  // HOUSE
-  // =========================================
-
-  const { data: house } =
-    await supabase
-      .from("houses")
-      .select("id, name")
-      .eq("id", id)
-      .single();
-
-  if (!house) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // MEMBERSHIP
-  // =========================================
-
-  const {
-    data: currentMember,
-  } = await supabase
-    .from("house_members")
-    .select("id")
-    .eq("house_id", id)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (!currentMember) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
   // MONTH
   // =========================================
 
@@ -254,11 +211,40 @@ export default async function InsightsPage({
     ).padStart(2, "0")}-01`;
 
   // =========================================
-  // MEMBERS
+  // DATA (one round trip)
   // =========================================
+  //
+  // All queries need only the house id and month, so
+  // they run alongside the auth check; RLS scopes each
+  // one to the signed-in user. Current-month splits are
+  // embedded in the current-month expenses query.
 
-  const { data: membersData } =
-    await supabase
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+    {
+      data: customCategoriesData,
+    },
+    { data: expensesData },
+    {
+      data: previousExpensesData,
+    },
+    {
+      data: trendExpensesData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select("id, name")
+      .eq("id", id)
+      .single(),
+
+    supabase
       .from("house_members")
       .select(
         `
@@ -267,10 +253,126 @@ export default async function InsightsPage({
         user_id
         `
       )
-      .eq("house_id", id);
+      .eq("house_id", id),
+
+    supabase
+      .from("house_categories")
+      .select(
+        `
+        id,
+        name,
+        emoji
+        `
+      )
+      .eq("house_id", id),
+
+    supabase
+      .from("expenses")
+      .select(
+        `
+        id,
+        title,
+        category,
+        amount,
+        paid_by,
+        expense_date,
+        expense_splits (
+          expense_id,
+          member_id,
+          amount_owed
+        )
+        `
+      )
+      .eq("house_id", id)
+      .gte(
+        "expense_date",
+        startDate
+      )
+      .lt(
+        "expense_date",
+        nextStartDate
+      )
+      .order("expense_date", {
+        ascending: false,
+      }),
+
+    supabase
+      .from("expenses")
+      .select(
+        `
+        id,
+        title,
+        category,
+        amount,
+        paid_by,
+        expense_date
+        `
+      )
+      .eq("house_id", id)
+      .gte(
+        "expense_date",
+        previousStartDate
+      )
+      .lt(
+        "expense_date",
+        startDate
+      ),
+
+    supabase
+      .from("expenses")
+      .select(
+        `
+        id,
+        amount,
+        expense_date
+        `
+      )
+      .eq("house_id", id)
+      .gte(
+        "expense_date",
+        trendStartDate
+      )
+      .lt(
+        "expense_date",
+        nextStartDate
+      ),
+  ]);
+
+  // =========================================
+  // USER
+  // =========================================
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // MEMBERS + MEMBERSHIP
+  // =========================================
 
   const members =
     membersData ?? [];
+
+  // (house_id, user_id) is unique, so this matches
+  // the previous `.eq("user_id", user.id)` lookup.
+  const currentMember =
+    members.find(
+      (member) =>
+        member.user_id ===
+        user.id
+    );
+
+  if (!currentMember) {
+    redirect("/dashboard");
+  }
 
   const memberMap =
     new Map(
@@ -282,22 +384,10 @@ export default async function InsightsPage({
       )
     );
 
+
   // =========================================
   // CUSTOM CATEGORIES
   // =========================================
-
-  const {
-    data: customCategoriesData,
-  } = await supabase
-    .from("house_categories")
-    .select(
-      `
-      id,
-      name,
-      emoji
-      `
-    )
-    .eq("house_id", id);
 
   const customCategories =
     customCategoriesData ?? [];
@@ -356,65 +446,20 @@ export default async function InsightsPage({
   }
 
   // =========================================
-  // CURRENT MONTH EXPENSES
+  // CURRENT MONTH EXPENSES + SPLITS
   // =========================================
 
-  const { data: expensesData } =
-    await supabase
-      .from("expenses")
-      .select(
-        `
-        id,
-        title,
-        category,
-        amount,
-        paid_by,
-        expense_date
-        `
-      )
-      .eq("house_id", id)
-      .gte(
-        "expense_date",
-        startDate
-      )
-      .lt(
-        "expense_date",
-        nextStartDate
-      )
-      .order("expense_date", {
-        ascending: false,
-      });
-
-  const expenses =
-    expensesData ?? [];
+  const {
+    expenses,
+    splits: currentSplits,
+  } =
+    separateEmbeddedSplits(
+      expensesData
+    );
 
   // =========================================
   // PREVIOUS MONTH EXPENSES
   // =========================================
-
-  const {
-    data: previousExpensesData,
-  } = await supabase
-    .from("expenses")
-    .select(
-      `
-      id,
-      title,
-      category,
-      amount,
-      paid_by,
-      expense_date
-      `
-    )
-    .eq("house_id", id)
-    .gte(
-      "expense_date",
-      previousStartDate
-    )
-    .lt(
-      "expense_date",
-      startDate
-    );
 
   const previousExpenses =
     previousExpensesData ?? [];
@@ -423,72 +468,8 @@ export default async function InsightsPage({
   // SIX MONTH TREND
   // =========================================
 
-  const {
-    data: trendExpensesData,
-  } = await supabase
-    .from("expenses")
-    .select(
-      `
-      id,
-      amount,
-      expense_date
-      `
-    )
-    .eq("house_id", id)
-    .gte(
-      "expense_date",
-      trendStartDate
-    )
-    .lt(
-      "expense_date",
-      nextStartDate
-    );
-
   const trendExpenses =
     trendExpensesData ?? [];
-
-  // =========================================
-  // CURRENT MONTH SPLITS
-  // =========================================
-
-  const currentExpenseIds =
-    expenses.map(
-      (expense) =>
-        expense.id
-    );
-
-  let currentSplits: {
-    expense_id: string;
-    member_id: string;
-    amount_owed:
-      | number
-      | string;
-  }[] = [];
-
-  if (
-    currentExpenseIds.length > 0
-  ) {
-    const {
-      data: splitData,
-    } = await supabase
-      .from(
-        "expense_splits"
-      )
-      .select(
-        `
-        expense_id,
-        member_id,
-        amount_owed
-        `
-      )
-      .in(
-        "expense_id",
-        currentExpenseIds
-      );
-
-    currentSplits =
-      splitData ?? [];
-  }
 
   // =========================================
   // ANALYTICS

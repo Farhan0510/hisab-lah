@@ -57,12 +57,71 @@ export default async function GroceriesPage({
   const supabase = await createClient();
 
   // =========================================
+  // DATA (one round trip)
+  // =========================================
+  //
+  // These need only the house id, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user. Run items and
+  // participants are embedded in the runs query.
+
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+    {
+      data: runsData,
+      error: runsError,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select("id, name")
+      .eq("id", id)
+      .single(),
+
+    supabase
+      .from("house_members")
+      .select("id, user_id")
+      .eq("house_id", id),
+
+    supabase
+      .from("grocery_runs")
+      .select(
+        `
+        id,
+        title,
+        shopping_date,
+        status,
+        expense_id,
+        created_at,
+        grocery_items (
+          id,
+          grocery_run_id,
+          amount
+        ),
+        grocery_run_members (
+          grocery_run_id,
+          member_id
+        )
+        `
+      )
+      .eq("house_id", id)
+      .order("shopping_date", {
+        ascending: false,
+      })
+      .order("created_at", {
+        ascending: false,
+      }),
+  ]);
+
+  // =========================================
   // USER
   // =========================================
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   if (!user) {
     redirect("/login");
@@ -72,12 +131,6 @@ export default async function GroceriesPage({
   // HOUSE
   // =========================================
 
-  const { data: house } = await supabase
-    .from("houses")
-    .select("id, name")
-    .eq("id", id)
-    .single();
-
   if (!house) {
     redirect("/dashboard");
   }
@@ -86,12 +139,13 @@ export default async function GroceriesPage({
   // MEMBERSHIP
   // =========================================
 
-  const { data: currentMember } = await supabase
-    .from("house_members")
-    .select("id")
-    .eq("house_id", id)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  // (house_id, user_id) is unique, so this matches
+  // the previous `.eq("user_id", user.id)` lookup.
+  const currentMember = (
+    membersData ?? []
+  ).find(
+    (member) => member.user_id === user.id
+  );
 
   if (!currentMember) {
     redirect("/dashboard");
@@ -100,29 +154,6 @@ export default async function GroceriesPage({
   // =========================================
   // GROCERY RUNS
   // =========================================
-
-  const {
-    data: runsData,
-    error: runsError,
-  } = await supabase
-    .from("grocery_runs")
-    .select(
-      `
-      id,
-      title,
-      shopping_date,
-      status,
-      expense_id,
-      created_at
-      `
-    )
-    .eq("house_id", id)
-    .order("shopping_date", {
-      ascending: false,
-    })
-    .order("created_at", {
-      ascending: false,
-    });
 
   if (runsError) {
     return (
@@ -149,50 +180,26 @@ export default async function GroceriesPage({
     );
   }
 
-  const runs = (runsData ?? []) as GroceryRun[];
+  const runRows = (runsData ?? []) as (GroceryRun & {
+    grocery_items: GroceryItem[] | null;
+    grocery_run_members: GroceryRunMember[] | null;
+  })[];
 
-  const runIds = runs.map((run) => run.id);
+  // Only rendered on the server, so the embedded
+  // arrays can stay on the run objects.
+  const runs: GroceryRun[] = runRows;
 
   // =========================================
-  // ITEMS + PARTICIPANTS
+  // ITEMS + PARTICIPANTS (embedded above)
   // =========================================
 
-  let items: GroceryItem[] = [];
-  let runMembers: GroceryRunMember[] = [];
+  const items: GroceryItem[] = runRows.flatMap(
+    (run) => run.grocery_items ?? []
+  );
 
-  if (runIds.length > 0) {
-    const [
-      itemsResult,
-      membersResult,
-    ] = await Promise.all([
-      supabase
-        .from("grocery_items")
-        .select(
-          `
-          id,
-          grocery_run_id,
-          amount
-          `
-        )
-        .in("grocery_run_id", runIds),
-
-      supabase
-        .from("grocery_run_members")
-        .select(
-          `
-          grocery_run_id,
-          member_id
-          `
-        )
-        .in("grocery_run_id", runIds),
-    ]);
-
-    items =
-      (itemsResult.data ?? []) as GroceryItem[];
-
-    runMembers =
-      (membersResult.data ?? []) as GroceryRunMember[];
-  }
+  const runMembers: GroceryRunMember[] = runRows.flatMap(
+    (run) => run.grocery_run_members ?? []
+  );
 
   // =========================================
   // LINKED COMPLETED EXPENSES

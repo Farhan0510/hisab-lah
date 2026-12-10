@@ -75,12 +75,102 @@ export default async function GroceryRunPage({
     await createClient();
 
   // =========================================
+  // DATA (one round trip)
+  // =========================================
+  //
+  // These need only the route ids, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user, and nothing is used
+  // until the run is confirmed to be in this house.
+  // Item assignments are embedded in the items query.
+
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+    { data: run },
+    {
+      data: runMemberRowsData,
+    },
+    { data: itemRows },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select("id, name")
+      .eq("id", id)
+      .single(),
+
+    supabase
+      .from("house_members")
+      .select(
+        `
+        id,
+        display_name,
+        user_id,
+        created_at
+        `
+      )
+      .eq("house_id", id)
+      .order("created_at"),
+
+    supabase
+      .from("grocery_runs")
+      .select(
+        `
+        id,
+        title,
+        shopping_date,
+        status,
+        expense_id,
+        created_by,
+        created_at
+        `
+      )
+      .eq("id", runId)
+      .eq("house_id", id)
+      .maybeSingle(),
+
+    supabase
+      .from(
+        "grocery_run_members"
+      )
+      .select("member_id")
+      .eq(
+        "grocery_run_id",
+        runId
+      ),
+
+    supabase
+      .from("grocery_items")
+      .select(
+        `
+        id,
+        name,
+        quantity,
+        amount,
+        sort_order,
+        created_at,
+        grocery_item_members (
+          grocery_item_id,
+          member_id
+        )
+        `
+      )
+      .eq(
+        "grocery_run_id",
+        runId
+      )
+      .order("sort_order")
+      .order("created_at"),
+  ]);
+
+  // =========================================
   // USER
   // =========================================
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   if (!user) {
     redirect("/login");
@@ -90,32 +180,9 @@ export default async function GroceryRunPage({
   // HOUSE + MEMBERSHIP
   // =========================================
 
-  const {
-    data: house,
-  } = await supabase
-    .from("houses")
-    .select("id, name")
-    .eq("id", id)
-    .single();
-
   if (!house) {
     redirect("/dashboard");
   }
-
-  const {
-    data: membersData,
-  } = await supabase
-    .from("house_members")
-    .select(
-      `
-      id,
-      display_name,
-      user_id,
-      created_at
-      `
-    )
-    .eq("house_id", id)
-    .order("created_at");
 
   const houseMembers =
     membersData ?? [];
@@ -135,25 +202,6 @@ export default async function GroceryRunPage({
   // RUN
   // =========================================
 
-  const {
-    data: run,
-  } = await supabase
-    .from("grocery_runs")
-    .select(
-      `
-      id,
-      title,
-      shopping_date,
-      status,
-      expense_id,
-      created_by,
-      created_at
-      `
-    )
-    .eq("id", runId)
-    .eq("house_id", id)
-    .maybeSingle();
-
   if (!run) {
     redirect(
       `/house/${id}/groceries`
@@ -163,18 +211,6 @@ export default async function GroceryRunPage({
   // =========================================
   // RUN PARTICIPANTS
   // =========================================
-
-  const {
-    data: runMemberRowsData,
-  } = await supabase
-    .from(
-      "grocery_run_members"
-    )
-    .select("member_id")
-    .eq(
-      "grocery_run_id",
-      runId
-    );
 
   const runMemberIds =
     new Set(
@@ -196,67 +232,32 @@ export default async function GroceryRunPage({
     );
 
   // =========================================
-  // ITEMS
+  // ITEMS + ASSIGNMENTS
   // =========================================
 
-  const {
-    data: itemsData,
-  } = await supabase
-    .from("grocery_items")
-    .select(
-      `
-      id,
-      name,
-      quantity,
-      amount,
-      sort_order,
-      created_at
-      `
-    )
-    .eq(
-      "grocery_run_id",
-      runId
-    )
-    .order("sort_order")
-    .order("created_at");
+  const items = (
+    itemRows ?? []
+  ).map((item) => ({
+    id: item.id,
+    name: item.name,
+    quantity: item.quantity,
+    amount: item.amount,
+    sort_order:
+      item.sort_order,
+    created_at:
+      item.created_at,
+  }));
 
-  const items =
-    itemsData ?? [];
-
-  const itemIds =
-    items.map(
-      (item) =>
-        item.id
-    );
-
-  let itemAssignments: {
+  const itemAssignments: {
     grocery_item_id: string;
     member_id: string;
-  }[] = [];
-
-  if (
-    itemIds.length > 0
-  ) {
-    const {
-      data,
-    } = await supabase
-      .from(
-        "grocery_item_members"
-      )
-      .select(
-        `
-        grocery_item_id,
-        member_id
-        `
-      )
-      .in(
-        "grocery_item_id",
-        itemIds
-      );
-
-    itemAssignments =
-      data ?? [];
-  }
+  }[] = (
+    itemRows ?? []
+  ).flatMap(
+    (item) =>
+      item.grocery_item_members ??
+      []
+  );
 
   const memberMap =
     new Map(

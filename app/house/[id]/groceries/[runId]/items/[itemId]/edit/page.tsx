@@ -31,28 +31,99 @@ export default async function EditGroceryItemPage({
   const supabase =
     await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // These need only the route ids, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user, and nothing is used until
+  // the run and item are confirmed to be in this house.
+  const [
+    {
+      data: { user },
+    },
+    {
+      data: membersData,
+    },
+    {
+      data: run,
+    },
+    {
+      data: runMemberRows,
+    },
+    {
+      data: item,
+    },
+    {
+      data: assignmentRows,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("house_members")
+      .select(
+        `
+        id,
+        display_name,
+        user_id,
+        created_at
+        `
+      )
+      .eq("house_id", id)
+      .order("created_at"),
+
+    supabase
+      .from("grocery_runs")
+      .select(
+        `
+        id,
+        title,
+        status
+        `
+      )
+      .eq("id", runId)
+      .eq("house_id", id)
+      .maybeSingle(),
+
+    supabase
+      .from(
+        "grocery_run_members"
+      )
+      .select("member_id")
+      .eq(
+        "grocery_run_id",
+        runId
+      ),
+
+    supabase
+      .from("grocery_items")
+      .select(
+        `
+        id,
+        name,
+        quantity,
+        amount
+        `
+      )
+      .eq("id", itemId)
+      .eq(
+        "grocery_run_id",
+        runId
+      )
+      .maybeSingle(),
+
+    supabase
+      .from(
+        "grocery_item_members"
+      )
+      .select("member_id")
+      .eq(
+        "grocery_item_id",
+        itemId
+      ),
+  ]);
 
   if (!user) {
     redirect("/login");
   }
-
-  const {
-    data: membersData,
-  } = await supabase
-    .from("house_members")
-    .select(
-      `
-      id,
-      display_name,
-      user_id,
-      created_at
-      `
-    )
-    .eq("house_id", id)
-    .order("created_at");
 
   const houseMembers =
     membersData ?? [];
@@ -68,21 +139,6 @@ export default async function EditGroceryItemPage({
     redirect("/dashboard");
   }
 
-  const {
-    data: run,
-  } = await supabase
-    .from("grocery_runs")
-    .select(
-      `
-      id,
-      title,
-      status
-      `
-    )
-    .eq("id", runId)
-    .eq("house_id", id)
-    .maybeSingle();
-
   if (!run) {
     redirect(
       `/house/${id}/groceries`
@@ -97,18 +153,6 @@ export default async function EditGroceryItemPage({
       `/house/${id}/groceries/${runId}`
     );
   }
-
-  const {
-    data: runMemberRows,
-  } = await supabase
-    .from(
-      "grocery_run_members"
-    )
-    .select("member_id")
-    .eq(
-      "grocery_run_id",
-      runId
-    );
 
   const runMemberIds =
     new Set(
@@ -128,42 +172,11 @@ export default async function EditGroceryItemPage({
         )
     );
 
-  const {
-    data: item,
-  } = await supabase
-    .from("grocery_items")
-    .select(
-      `
-      id,
-      name,
-      quantity,
-      amount
-      `
-    )
-    .eq("id", itemId)
-    .eq(
-      "grocery_run_id",
-      runId
-    )
-    .maybeSingle();
-
   if (!item) {
     redirect(
       `/house/${id}/groceries/${runId}`
     );
   }
-
-  const {
-    data: assignmentRows,
-  } = await supabase
-    .from(
-      "grocery_item_members"
-    )
-    .select("member_id")
-    .eq(
-      "grocery_item_id",
-      itemId
-    );
 
   const selectedIds =
     (

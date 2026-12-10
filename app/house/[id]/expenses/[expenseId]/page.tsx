@@ -113,40 +113,51 @@ export default async function ExpenseDetailPage({
     await createClient();
 
   // =========================================
-  // USER
+  // DATA (one round trip)
   // =========================================
+  //
+  // These need only the route ids, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user. Splits are embedded.
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  type ExpenseItem = {
+    id: string;
+    name: string;
+    quantity: number | string;
+    total_amount: number | string;
+    sort_order: number;
+  };
 
-  if (!user) {
-    redirect("/login");
-  }
+  type ExpenseItemSplit = {
+    item_id: string;
+    member_id: string;
+    amount_owed: number | string;
+  };
 
-  // =========================================
-  // HOUSE
-  // =========================================
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    {
+      data: expenseRow,
+    },
+    { data: membersData },
+    {
+      data: commentsData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
 
-  const { data: house } =
-    await supabase
+    supabase
       .from("houses")
       .select(
         "id, name, created_by"
       )
       .eq("id", id)
-      .single();
+      .single(),
 
-  if (!house) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // EXPENSE
-  // =========================================
-
-  const { data: expense } =
-    await supabase
+    supabase
       .from("expenses")
       .select(
         `
@@ -164,18 +175,85 @@ export default async function ExpenseDetailPage({
         created_at,
         recurring_bill_id,
         recurring_due_date,
-        is_itemized
+        is_itemized,
+        expense_splits (
+          member_id,
+          amount_owed
+        )
         `
       )
       .eq("id", expenseId)
       .eq("house_id", id)
-      .single();
+      .single(),
 
-  if (!expense) {
+    supabase
+      .from("house_members")
+      .select(
+        `
+        id,
+        display_name,
+        user_id
+        `
+      )
+      .eq("house_id", id)
+      .order("created_at"),
+
+    supabase
+      .from("expense_comments")
+      .select(
+        `
+        id,
+        user_id,
+        comment,
+        created_at
+        `
+      )
+      .eq(
+        "expense_id",
+        expenseId
+      )
+      .eq("house_id", id)
+      .order("created_at", {
+        ascending: true,
+      }),
+  ]);
+
+  // =========================================
+  // USER
+  // =========================================
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // EXPENSE + SPLITS
+  // =========================================
+
+  if (!expenseRow) {
     redirect(
       `/house/${id}/expenses`
     );
   }
+
+  const {
+    expense_splits: splitsData,
+    ...expense
+  } = expenseRow;
+
+  const splits: {
+    member_id: string;
+    amount_owed: number | string;
+  }[] =
+    splitsData ?? [];
 
   // =========================================
   // PERMISSION
@@ -187,36 +265,139 @@ export default async function ExpenseDetailPage({
       user.id;
 
   // =========================================
-  // CATEGORY LABEL
+  // DEPENDENT LOOKUPS (parallel)
   // =========================================
+  //
+  // Custom category label, recurring source,
+  // itemized items (item splits embedded) and the
+  // private receipt URL each depend on the expense.
 
-  let resolvedCategoryLabel =
+  const builtInLabel =
     builtInCategoryLabel(
       expense.category
     );
 
-  if (!resolvedCategoryLabel) {
-    const {
-      data: customCategory,
-    } = await supabase
-      .from("house_categories")
-      .select(
-        `
-        name,
-        emoji
-        `
-      )
-      .eq("house_id", id)
-      .ilike(
-        "name",
-        expense.category
-      )
-      .maybeSingle();
+  const [
+    customCategory,
+    recurringSource,
+    itemRows,
+    receiptSignedUrl,
+  ] = await Promise.all([
+    builtInLabel
+      ? Promise.resolve(null)
+      : supabase
+          .from("house_categories")
+          .select(
+            `
+            name,
+            emoji
+            `
+          )
+          .eq("house_id", id)
+          .ilike(
+            "name",
+            expense.category
+          )
+          .maybeSingle()
+          .then(
+            ({ data }) =>
+              data as {
+                name: string;
+                emoji: string;
+              } | null
+          ),
 
-    if (customCategory) {
-      resolvedCategoryLabel =
-        `${customCategory.emoji} ${customCategory.name}`;
-    }
+    expense.recurring_bill_id
+      ? supabase
+          .from("recurring_bills")
+          .select(
+            `
+            id,
+            title,
+            next_due_date,
+            frequency,
+            is_active
+            `
+          )
+          .eq(
+            "id",
+            expense.recurring_bill_id
+          )
+          .eq(
+            "house_id",
+            id
+          )
+          .maybeSingle()
+          .then(
+            ({ data }) =>
+              (data ?? null) as {
+                id: string;
+                title: string;
+                next_due_date: string;
+                frequency: string;
+                is_active: boolean;
+              } | null
+          )
+      : Promise.resolve(null),
+
+    expense.is_itemized
+      ? supabase
+          .from("expense_items")
+          .select(
+            `
+            id,
+            name,
+            quantity,
+            total_amount,
+            sort_order,
+            expense_item_splits (
+              item_id,
+              member_id,
+              amount_owed
+            )
+            `
+          )
+          .eq("expense_id", expenseId)
+          .order("sort_order", {
+            ascending: true,
+          })
+          .then(
+            ({ data }) =>
+              (data ?? []) as (ExpenseItem & {
+                expense_item_splits:
+                  | ExpenseItemSplit[]
+                  | null;
+              })[]
+          )
+      : Promise.resolve([]),
+
+    expense.receipt_url
+      ? supabase.storage
+          .from("receipts")
+          .createSignedUrl(
+            expense.receipt_url,
+            60 * 10
+          )
+          .then(
+            ({ data }) =>
+              data?.signedUrl ?? null
+          )
+      : Promise.resolve(null),
+  ]);
+
+  // =========================================
+  // CATEGORY LABEL
+  // =========================================
+
+  let resolvedCategoryLabel =
+    builtInLabel;
+
+  if (
+    !resolvedCategoryLabel &&
+    customCategory
+  ) {
+    resolvedCategoryLabel =
+      `${customCategory.emoji} ${customCategory.name}`;
   }
 
   if (!resolvedCategoryLabel) {
@@ -240,18 +421,6 @@ export default async function ExpenseDetailPage({
   // MEMBERS
   // =========================================
 
-  const { data: membersData } =
-    await supabase
-      .from("house_members")
-      .select(
-        `
-        id,
-        display_name,
-        user_id
-        `
-      )
-      .eq("house_id", id)
-      .order("created_at");
 
   const members =
     membersData ?? [];
@@ -284,187 +453,36 @@ for (const member of members) {
       expense.paid_by
     ) || "Unknown";
 
-      // =========================================
-  // RECURRING SOURCE
-  // =========================================
-
-  let recurringSource: {
-    id: string;
-    title: string;
-    next_due_date: string;
-    frequency: string;
-    is_active: boolean;
-  } | null = null;
-
-  if (
-    expense.recurring_bill_id
-  ) {
-    const {
-      data: recurringBill,
-    } = await supabase
-      .from("recurring_bills")
-      .select(
-        `
-        id,
-        title,
-        next_due_date,
-        frequency,
-        is_active
-        `
-      )
-      .eq(
-        "id",
-        expense.recurring_bill_id
-      )
-      .eq(
-        "house_id",
-        id
-      )
-      .maybeSingle();
-
-    recurringSource =
-      recurringBill ?? null;
-  }
-
-  // =========================================
-  // SPLITS
-  // =========================================
-
-  const { data: splitsData } =
-    await supabase
-      .from("expense_splits")
-      .select(
-        `
-        member_id,
-        amount_owed
-        `
-      )
-      .eq(
-        "expense_id",
-        expenseId
-      );
-
-  const splits =
-    splitsData ?? [];
-
   // =========================================
   // ITEMIZED EXPENSE DATA
   // =========================================
 
-  type ExpenseItem = {
-    id: string;
-    name: string;
-    quantity: number | string;
-    total_amount: number | string;
-    sort_order: number;
-  };
+  const expenseItems: ExpenseItem[] =
+    itemRows.map(
+      (item) => ({
+        id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        total_amount:
+          item.total_amount,
+        sort_order:
+          item.sort_order,
+      })
+    );
 
-  type ExpenseItemSplit = {
-    item_id: string;
-    member_id: string;
-    amount_owed: number | string;
-  };
-
-  let expenseItems: ExpenseItem[] = [];
-  let expenseItemSplits: ExpenseItemSplit[] = [];
-
-  if (expense.is_itemized) {
-    const {
-      data: itemsData,
-    } = await supabase
-      .from("expense_items")
-      .select(
-        `
-        id,
-        name,
-        quantity,
-        total_amount,
-        sort_order
-        `
-      )
-      .eq("expense_id", expenseId)
-      .order("sort_order", {
-        ascending: true,
-      });
-
-    expenseItems =
-      itemsData ?? [];
-
-    const itemIds =
-      expenseItems.map(
-        (item) => item.id
-      );
-
-    if (itemIds.length > 0) {
-      const {
-        data: itemSplitsData,
-      } = await supabase
-        .from("expense_item_splits")
-        .select(
-          `
-          item_id,
-          member_id,
-          amount_owed
-          `
-        )
-        .in("item_id", itemIds);
-
-      expenseItemSplits =
-        itemSplitsData ?? [];
-    }
-  }
-
+  const expenseItemSplits: ExpenseItemSplit[] =
+    itemRows.flatMap(
+      (item) =>
+        item.expense_item_splits ?? []
+    );
 
   // =========================================
   // COMMENTS
   // =========================================
 
-  const {
-    data: commentsData,
-  } = await supabase
-    .from("expense_comments")
-    .select(
-      `
-      id,
-      user_id,
-      comment,
-      created_at
-      `
-    )
-    .eq(
-      "expense_id",
-      expenseId
-    )
-    .eq("house_id", id)
-    .order("created_at", {
-      ascending: true,
-    });
-
   const comments =
     commentsData ?? [];
 
-  // =========================================
-  // PRIVATE RECEIPT
-  // =========================================
-
-  let receiptSignedUrl:
-    | string
-    | null = null;
-
-  if (expense.receipt_url) {
-    const { data } =
-      await supabase.storage
-        .from("receipts")
-        .createSignedUrl(
-          expense.receipt_url,
-          60 * 10
-        );
-
-    if (data?.signedUrl) {
-      receiptSignedUrl =
-        data.signedUrl;
-    }
-  }
 
   // =========================================
   // PAGE

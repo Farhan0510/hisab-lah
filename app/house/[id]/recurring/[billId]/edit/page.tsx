@@ -18,57 +18,38 @@ export default async function EditRecurringBillPage({
     await createClient();
 
   // =========================================
-  // USER
+  // DATA (one round trip)
   // =========================================
+  //
+  // These need only the route ids, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user.
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+    {
+      data: customCategoriesData,
+    },
+    { data: bill },
+    {
+      data: splitRowsData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
 
-  if (!user) {
-    redirect("/login");
-  }
-
-  // =========================================
-  // HOUSE
-  // =========================================
-
-  const { data: house } =
-    await supabase
+    supabase
       .from("houses")
       .select(
         "id, name, created_by"
       )
       .eq("id", id)
-      .single();
+      .single(),
 
-  if (!house) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // CURRENT MEMBER
-  // =========================================
-
-  const {
-    data: currentMember,
-  } = await supabase
-    .from("house_members")
-    .select("id")
-    .eq("house_id", id)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (!currentMember) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // MEMBERS
-  // =========================================
-
-  const { data: membersData } =
-    await supabase
+    supabase
       .from("house_members")
       .select(
         `
@@ -78,38 +59,21 @@ export default async function EditRecurringBillPage({
         `
       )
       .eq("house_id", id)
-      .order("created_at");
+      .order("created_at"),
 
-  const members =
-    membersData ?? [];
+    supabase
+      .from("house_categories")
+      .select(
+        `
+        id,
+        name,
+        emoji
+        `
+      )
+      .eq("house_id", id)
+      .order("name"),
 
-  // =========================================
-  // CUSTOM CATEGORIES
-  // =========================================
-
-  const {
-    data: customCategoriesData,
-  } = await supabase
-    .from("house_categories")
-    .select(
-      `
-      id,
-      name,
-      emoji
-      `
-    )
-    .eq("house_id", id)
-    .order("name");
-
-  const customCategories =
-    customCategoriesData ?? [];
-
-  // =========================================
-  // BILL
-  // =========================================
-
-  const { data: bill } =
-    await supabase
+    supabase
       .from("recurring_bills")
       .select(
         `
@@ -129,7 +93,70 @@ export default async function EditRecurringBillPage({
       )
       .eq("id", billId)
       .eq("house_id", id)
-      .single();
+      .single(),
+
+    supabase
+      .from(
+        "recurring_bill_splits"
+      )
+      .select(
+        `
+        member_id,
+        split_value
+        `
+      )
+      .eq(
+        "recurring_bill_id",
+        billId
+      ),
+  ]);
+
+  // =========================================
+  // USER
+  // =========================================
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // MEMBERS + CURRENT MEMBER
+  // =========================================
+
+  const members =
+    membersData ?? [];
+
+  // (house_id, user_id) is unique, so this matches
+  // the previous `.eq("user_id", user.id)` lookup.
+  const currentMember =
+    members.find(
+      (member) =>
+        member.user_id ===
+        user.id
+    );
+
+  if (!currentMember) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // CUSTOM CATEGORIES
+  // =========================================
+
+  const customCategories =
+    customCategoriesData ?? [];
+
+  // =========================================
+  // BILL
+  // =========================================
 
   if (!bill) {
     redirect(
@@ -150,23 +177,6 @@ export default async function EditRecurringBillPage({
   // =========================================
   // SPLITS
   // =========================================
-
-  const {
-    data: splitRowsData,
-  } = await supabase
-    .from(
-      "recurring_bill_splits"
-    )
-    .select(
-      `
-      member_id,
-      split_value
-      `
-    )
-    .eq(
-      "recurring_bill_id",
-      billId
-    );
 
   const splitRows =
     splitRowsData ?? [];

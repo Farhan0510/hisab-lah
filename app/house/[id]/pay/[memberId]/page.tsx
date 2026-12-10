@@ -53,12 +53,56 @@ export default async function PayMemberPage({
   const supabase = await createClient();
 
   // =========================================
+  // DATA (one round trip)
+  // =========================================
+  //
+  // These need only the route ids, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user. The payment methods are
+  // only used after the receiver is confirmed to
+  // belong to this house.
+
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+    {
+      data: paymentMethodsData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select("id, name")
+      .eq("id", id)
+      .single(),
+
+    supabase
+      .from("house_members")
+      .select("id, display_name, user_id")
+      .eq("house_id", id),
+
+    supabase
+      .from("member_payment_methods")
+      .select(
+        `
+        id,
+        provider,
+        qr_path
+        `
+      )
+      .eq("house_member_id", memberId)
+      .order("created_at", {
+        ascending: true,
+      }),
+  ]);
+
+  // =========================================
   // USER
   // =========================================
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   if (!user) {
     redirect("/login");
@@ -68,26 +112,21 @@ export default async function PayMemberPage({
   // HOUSE
   // =========================================
 
-  const { data: house } = await supabase
-    .from("houses")
-    .select("id, name")
-    .eq("id", id)
-    .single();
-
   if (!house) {
     redirect("/dashboard");
   }
+
+  const members = membersData ?? [];
 
   // =========================================
   // CURRENT MEMBER
   // =========================================
 
-  const { data: currentMember } = await supabase
-    .from("house_members")
-    .select("id, display_name")
-    .eq("house_id", id)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  // (house_id, user_id) is unique, so this matches
+  // the previous `.eq("user_id", user.id)` lookup.
+  const currentMember = members.find(
+    (member) => member.user_id === user.id
+  );
 
   if (!currentMember) {
     redirect("/dashboard");
@@ -97,12 +136,9 @@ export default async function PayMemberPage({
   // RECEIVER
   // =========================================
 
-  const { data: receiver } = await supabase
-    .from("house_members")
-    .select("id, display_name")
-    .eq("id", memberId)
-    .eq("house_id", id)
-    .maybeSingle();
+  const receiver = members.find(
+    (member) => member.id === memberId
+  );
 
   if (!receiver) {
     redirect(`/house/${id}/balances`);
@@ -116,24 +152,8 @@ export default async function PayMemberPage({
   // PAYMENT METHODS
   // =========================================
 
-  const {
-    data: paymentMethodsData = [],
-  } = await supabase
-    .from("member_payment_methods")
-    .select(
-      `
-      id,
-      provider,
-      qr_path
-      `
-    )
-    .eq("house_member_id", receiver.id)
-    .order("created_at", {
-      ascending: true,
-    });
-
   const paymentMethods =
-    paymentMethodsData as PaymentMethod[];
+    (paymentMethodsData ?? []) as PaymentMethod[];
 
   if (paymentMethods.length === 0) {
     redirect(`/house/${id}/balances`);

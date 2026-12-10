@@ -89,20 +89,24 @@ export default async function SettingsPage({
 
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
-
   // =========================================
-  // HOUSE
+  // DATA (one round trip)
   // =========================================
+  //
+  // These need only the house id, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user.
 
-  const { data: house } =
-    await supabase
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
       .from("houses")
       .select(
         `
@@ -113,43 +117,9 @@ export default async function SettingsPage({
         `
       )
       .eq("id", id)
-      .single();
+      .single(),
 
-  if (!house) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // CURRENT MEMBER
-  // =========================================
-
-  const { data: currentMember } =
-    await supabase
-      .from("house_members")
-      .select(
-        `
-        id,
-        display_name,
-        role
-        `
-      )
-      .eq("house_id", id)
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-  if (!currentMember) {
-    redirect("/dashboard");
-  }
-
-  const isOwner =
-    house.created_by === user.id;
-
-  // =========================================
-  // MEMBERS
-  // =========================================
-
-  const { data: membersData } =
-    await supabase
+    supabase
       .from("house_members")
       .select(
         `
@@ -161,14 +131,46 @@ export default async function SettingsPage({
         `
       )
       .eq("house_id", id)
-      .order("created_at");
+      .order("created_at"),
+  ]);
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // MEMBERS + CURRENT MEMBER
+  // =========================================
 
   const members =
     membersData ?? [];
 
+  // (house_id, user_id) is unique, so this matches
+  // the previous `.eq("user_id", user.id)` lookup.
+  const currentMember =
+    members.find(
+      (member) =>
+        member.user_id ===
+        user.id
+    );
+
+  if (!currentMember) {
+    redirect("/dashboard");
+  }
+
+  const isOwner =
+    house.created_by === user.id;
 
     // =========================================
-// MEMBER AVATARS
+// MEMBER AVATARS + OWN PROFILE (parallel)
 // =========================================
 
 const linkedUserIds =
@@ -184,33 +186,40 @@ const linkedUserIds =
         Boolean(userId)
     );
 
-let memberProfiles: {
-  id: string;
-  avatar_url: string | null;
-}[] = [];
-
-if (
+const [
+  memberProfiles,
+  { data: profile },
+] = await Promise.all([
   linkedUserIds.length > 0
-) {
-  const {
-    data:
-      memberProfileData,
-  } = await supabase
+    ? supabase
+        .from("profiles")
+        .select(
+          `
+          id,
+          avatar_url
+          `
+        )
+        .in(
+          "id",
+          linkedUserIds
+        )
+        .then(
+          ({ data }) =>
+            (data ?? []) as {
+              id: string;
+              avatar_url: string | null;
+            }[]
+        )
+    : Promise.resolve([]),
+
+  supabase
     .from("profiles")
     .select(
-      `
-      id,
-      avatar_url
-      `
+      "display_name, avatar_url"
     )
-    .in(
-      "id",
-      linkedUserIds
-    );
-
-  memberProfiles =
-    memberProfileData ?? [];
-}
+    .eq("id", user.id)
+    .maybeSingle(),
+]);
 
 const avatarPathByUserId =
   new Map(
@@ -261,17 +270,8 @@ for (
 }
 
   // =========================================
-  // PROFILE
+  // PROFILE (fetched above)
   // =========================================
-
-  const { data: profile } =
-    await supabase
-      .from("profiles")
-      .select(
-  "display_name, avatar_url"
-)
-      .eq("id", user.id)
-      .maybeSingle();
 
   const displayName =
     profile?.display_name ||

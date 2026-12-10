@@ -26,63 +26,79 @@ export default async function CategoriesPage({
   const supabase =
     await createClient();
 
-  const {
-    data: { user },
-  } =
-    await supabase.auth.getUser();
+  // These need only the house id, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user.
+  const [
+    {
+      data: { user },
+    },
+    {
+      data: house,
+    },
+    {
+      data: membersData,
+    },
+    {
+      data:
+        categoriesData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select(
+        `
+        id,
+        name,
+        created_by
+        `
+      )
+      .eq("id", id)
+      .maybeSingle(),
+
+    supabase
+      .from("house_members")
+      .select("id, user_id")
+      .eq("house_id", id),
+
+    supabase
+      .from("house_categories")
+      .select(
+        `
+        id,
+        name,
+        emoji,
+        created_by,
+        created_at
+        `
+      )
+      .eq("house_id", id)
+      .order("name"),
+  ]);
 
   if (!user) {
     redirect("/login");
   }
 
-  const {
-    data: house,
-  } = await supabase
-    .from("houses")
-    .select(
-      `
-      id,
-      name,
-      created_by
-      `
-    )
-    .eq("id", id)
-    .maybeSingle();
-
   if (!house) {
     redirect("/dashboard");
   }
 
-  const {
-    data: membership,
-  } = await supabase
-    .from("house_members")
-    .select("id")
-    .eq("house_id", id)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  // (house_id, user_id) is unique, so this matches
+  // the previous `.eq("user_id", user.id)` lookup.
+  const membership = (
+    membersData ?? []
+  ).find(
+    (member) =>
+      member.user_id ===
+      user.id
+  );
 
   if (!membership) {
     redirect("/dashboard");
   }
-
-  const {
-    data:
-      categoriesData,
-  } = await supabase
-    .from("house_categories")
-    .select(
-      `
-      id,
-      name,
-      emoji,
-      created_by,
-      created_at
-      `
-    )
-    .eq("house_id", id)
-    .order("name");
-
   const categories =
     categoriesData ?? [];
 

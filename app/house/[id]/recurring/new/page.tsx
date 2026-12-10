@@ -15,38 +15,32 @@ export default async function NewRecurringBillPage({
     await createClient();
 
   // =========================================
-  // USER
+  // DATA (one round trip)
   // =========================================
+  //
+  // These need only the house id, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user.
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+    {
+      data: customCategoriesData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
 
-  if (!user) {
-    redirect("/login");
-  }
-
-  // =========================================
-  // HOUSE
-  // =========================================
-
-  const { data: house } =
-    await supabase
+    supabase
       .from("houses")
       .select("id, name")
       .eq("id", id)
-      .single();
+      .single(),
 
-  if (!house) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // MEMBERS
-  // =========================================
-
-  const { data: membersData } =
-    await supabase
+    supabase
       .from("house_members")
       .select(
         `
@@ -56,7 +50,40 @@ export default async function NewRecurringBillPage({
         `
       )
       .eq("house_id", id)
-      .order("created_at");
+      .order("created_at"),
+
+    supabase
+      .from("house_categories")
+      .select(
+        `
+        id,
+        name,
+        emoji
+        `
+      )
+      .eq("house_id", id)
+      .order("name"),
+  ]);
+
+  // =========================================
+  // USER
+  // =========================================
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // MEMBERS
+  // =========================================
 
   const members =
     membersData ?? [];
@@ -74,20 +101,6 @@ export default async function NewRecurringBillPage({
   // =========================================
   // CUSTOM CATEGORIES
   // =========================================
-
-  const {
-    data: customCategoriesData,
-  } = await supabase
-    .from("house_categories")
-    .select(
-      `
-      id,
-      name,
-      emoji
-      `
-    )
-    .eq("house_id", id)
-    .order("name");
 
   const customCategories =
     customCategoriesData ?? [];

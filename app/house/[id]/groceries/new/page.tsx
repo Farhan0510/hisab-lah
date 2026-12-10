@@ -80,28 +80,28 @@ export default async function NewGroceryRunPage({
     await createClient();
 
   // =========================================
-  // USER
+  // DATA (one round trip)
   // =========================================
+  //
+  // These need only the house id, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user.
 
-  const {
-    data: { user },
-  } =
-    await supabase.auth.getUser();
+  const [
+    {
+      data: { user },
+    },
+    {
+      data: house,
+    },
+    {
+      data:
+        membersData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
 
-  if (!user) {
-    redirect(
-      "/login"
-    );
-  }
-
-  // =========================================
-  // HOUSE
-  // =========================================
-
-  const {
-    data: house,
-  } =
-    await supabase
+    supabase
       .from(
         "houses"
       )
@@ -112,23 +112,9 @@ export default async function NewGroceryRunPage({
         "id",
         id
       )
-      .single();
+      .single(),
 
-  if (!house) {
-    redirect(
-      "/dashboard"
-    );
-  }
-
-  // =========================================
-  // MEMBERS
-  // =========================================
-
-  const {
-    data:
-      membersData,
-  } =
-    await supabase
+    supabase
       .from(
         "house_members"
       )
@@ -146,7 +132,32 @@ export default async function NewGroceryRunPage({
       )
       .order(
         "created_at"
-      );
+      ),
+  ]);
+
+  // =========================================
+  // USER
+  // =========================================
+
+  if (!user) {
+    redirect(
+      "/login"
+    );
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  if (!house) {
+    redirect(
+      "/dashboard"
+    );
+  }
+
+  // =========================================
+  // MEMBERS
+  // =========================================
 
   const members =
     membersData ?? [];

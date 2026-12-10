@@ -26,9 +26,26 @@ export default async function JoinHousePage({
   const supabase =
     await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // The invite lookup only needs the code, so it
+  // runs alongside the auth check.
+  const [
+    {
+      data: { user },
+    },
+    {
+      data: houseRows,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase.rpc(
+      "get_house_by_invite_code",
+      {
+        lookup_code:
+          normalizedCode,
+      }
+    ),
+  ]);
 
   if (!user) {
     redirect(
@@ -37,16 +54,6 @@ export default async function JoinHousePage({
       )}`
     );
   }
-
-  const {
-    data: houseRows,
-  } = await supabase.rpc(
-    "get_house_by_invite_code",
-    {
-      lookup_code:
-        normalizedCode,
-    }
-  );
 
   const house =
     houseRows?.[0] ?? null;

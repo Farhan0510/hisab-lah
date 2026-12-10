@@ -18,9 +18,95 @@ export default async function EditExpensePage({
   const supabase =
     await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // =========================================
+  // DATA (one round trip)
+  // =========================================
+  //
+  // These need only the route ids, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user.
+
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: expense },
+    { data: membersData },
+    {
+      data: customCategoriesData,
+    },
+    { data: splitsData },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select(
+        "id, name, created_by"
+      )
+      .eq("id", id)
+      .single(),
+
+    supabase
+      .from("expenses")
+      .select(
+        `
+        id,
+        title,
+        category,
+        amount,
+        paid_by,
+        split_method,
+        is_itemized,
+        itemized_adjustment,
+        balance_group,
+        expense_date,
+        notes,
+        receipt_url,
+        created_by
+        `
+      )
+      .eq("id", expenseId)
+      .eq("house_id", id)
+      .single(),
+
+    supabase
+      .from("house_members")
+      .select(
+        `
+        id,
+        display_name
+        `
+      )
+      .eq("house_id", id)
+      .order("created_at"),
+
+    supabase
+      .from("house_categories")
+      .select(
+        `
+        id,
+        name,
+        emoji
+        `
+      )
+      .eq("house_id", id)
+      .order("name"),
+
+    supabase
+      .from("expense_splits")
+      .select(
+        `
+        member_id,
+        amount_owed
+        `
+      )
+      .eq(
+        "expense_id",
+        expenseId
+      ),
+  ]);
 
   if (!user) {
     redirect("/login");
@@ -30,15 +116,6 @@ export default async function EditExpensePage({
   // HOUSE
   // =========================================
 
-  const { data: house } =
-    await supabase
-      .from("houses")
-      .select(
-        "id, name, created_by"
-      )
-      .eq("id", id)
-      .single();
-
   if (!house) {
     redirect("/dashboard");
   }
@@ -46,30 +123,6 @@ export default async function EditExpensePage({
   // =========================================
   // EXPENSE
   // =========================================
-
-  const { data: expense } =
-    await supabase
-      .from("expenses")
-      .select(
-  `
-  id,
-  title,
-  category,
-  amount,
-  paid_by,
-  split_method,
-is_itemized,
-itemized_adjustment,
-balance_group,
-expense_date,
-  notes,
-  receipt_url,
-  created_by
-  `
-)
-      .eq("id", expenseId)
-      .eq("house_id", id)
-      .single();
 
   if (!expense) {
     redirect(
@@ -97,38 +150,12 @@ expense_date,
   // MEMBERS
   // =========================================
 
-  const { data: membersData } =
-    await supabase
-      .from("house_members")
-      .select(
-        `
-        id,
-        display_name
-        `
-      )
-      .eq("house_id", id)
-      .order("created_at");
-
   const members =
     membersData ?? [];
 
   // =========================================
   // CUSTOM CATEGORIES
   // =========================================
-
-  const {
-    data: customCategoriesData,
-  } = await supabase
-    .from("house_categories")
-    .select(
-      `
-      id,
-      name,
-      emoji
-      `
-    )
-    .eq("house_id", id)
-    .order("name");
 
   const customCategories =
     customCategoriesData ?? [];
@@ -137,25 +164,11 @@ expense_date,
   // CURRENT SPLITS
   // =========================================
 
-  const { data: splitsData } =
-    await supabase
-      .from("expense_splits")
-      .select(
-        `
-        member_id,
-        amount_owed
-        `
-      )
-      .eq(
-        "expense_id",
-        expenseId
-      );
-
   const splits =
     splitsData ?? [];
 
   // =========================================
-  // ITEMIZED DATA
+  // ITEMIZED DATA + PRIVATE RECEIPT (parallel)
   // =========================================
 
   type InitialItem = {
@@ -167,105 +180,81 @@ expense_date,
     memberIds: string[];
   };
 
-  let initialItems:
-    InitialItem[] = [];
-
-  if (expense.is_itemized) {
-    const {
-      data: itemsData,
-    } = await supabase
-      .from("expense_items")
-      .select(
-        `
-        id,
-        name,
-        quantity,
-        total_amount,
-        sort_order
-        `
-      )
-      .eq(
-        "expense_id",
-        expenseId
-      )
-      .order("sort_order");
-
-    const items =
-      itemsData ?? [];
-
-    const itemIds =
-      items.map(
-        (item) => item.id
-      );
-
-    let itemSplits: {
-      item_id: string;
-      member_id: string;
-    }[] = [];
-
-    if (itemIds.length > 0) {
-      const {
-        data: itemSplitsData,
-      } = await supabase
-        .from(
-          "expense_item_splits"
-        )
-        .select(
-          `
-          item_id,
-          member_id
-          `
-        )
-        .in(
-          "item_id",
-          itemIds
-        );
-
-      itemSplits =
-        itemSplitsData ?? [];
-    }
-
-    initialItems =
-      items.map(
-        (item) => ({
-          ...item,
-          memberIds:
-            itemSplits
-              .filter(
-                (split) =>
-                  split.item_id ===
-                  item.id
+  const [
+    initialItems,
+    receiptSignedUrl,
+  ] = await Promise.all([
+    expense.is_itemized
+      ? supabase
+          .from("expense_items")
+          .select(
+            `
+            id,
+            name,
+            quantity,
+            total_amount,
+            sort_order,
+            expense_item_splits (
+              member_id
+            )
+            `
+          )
+          .eq(
+            "expense_id",
+            expenseId
+          )
+          .order("sort_order")
+          .then(
+            ({ data }) =>
+              (
+                (data ?? []) as {
+                  id: string;
+                  name: string;
+                  quantity: number | string;
+                  total_amount: number | string;
+                  sort_order: number;
+                  expense_item_splits:
+                    | {
+                        member_id: string;
+                      }[]
+                    | null;
+                }[]
+              ).map(
+                (item): InitialItem => ({
+                  id: item.id,
+                  name: item.name,
+                  quantity: item.quantity,
+                  total_amount:
+                    item.total_amount,
+                  sort_order:
+                    item.sort_order,
+                  memberIds: (
+                    item.expense_item_splits ??
+                    []
+                  ).map(
+                    (split) =>
+                      split.member_id
+                  ),
+                })
               )
-              .map(
-                (split) =>
-                  split.member_id
-              ),
-        })
-      );
-  }
+          )
+      : Promise.resolve(
+          [] as InitialItem[]
+        ),
 
-  // =========================================
-  // PRIVATE RECEIPT
-  // =========================================
-
-  let receiptSignedUrl:
-    | string
-    | null = null;
-
-  if (expense.receipt_url) {
-    const { data } =
-      await supabase.storage
-        .from("receipts")
-        .createSignedUrl(
-          expense.receipt_url,
-          60 * 10
-        );
-
-    if (data?.signedUrl) {
-      receiptSignedUrl =
-        data.signedUrl;
-    }
-  }
+    expense.receipt_url
+      ? supabase.storage
+          .from("receipts")
+          .createSignedUrl(
+            expense.receipt_url,
+            60 * 10
+          )
+          .then(
+            ({ data }) =>
+              data?.signedUrl ?? null
+          )
+      : Promise.resolve(null),
+  ]);
 
   return (
     <main className="min-h-screen bg-[var(--background)] px-5 pb-8 pt-7 text-[var(--text-primary)]">

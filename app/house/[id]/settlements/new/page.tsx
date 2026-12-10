@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { separateEmbeddedSplits } from "@/lib/expense-splits";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import SettlementForm from "./settlement-form";
@@ -27,38 +28,33 @@ export default async function NewSettlementPage({
     await createClient();
 
   // =========================================
-  // USER
+  // DATA (one round trip)
   // =========================================
+  //
+  // These need only the house id, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user. Splits are embedded.
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+    { data: expensesData },
+    {
+      data: settlementsData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
 
-  if (!user) {
-    redirect("/login");
-  }
-
-  // =========================================
-  // HOUSE
-  // =========================================
-
-  const { data: house } =
-    await supabase
+    supabase
       .from("houses")
       .select("id, name")
       .eq("id", id)
-      .single();
+      .single(),
 
-  if (!house) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // MEMBERS
-  // =========================================
-
-  const { data: membersData } =
-    await supabase
+    supabase
       .from("house_members")
       .select(
         `
@@ -70,7 +66,61 @@ export default async function NewSettlementPage({
         `
       )
       .eq("house_id", id)
-      .order("created_at");
+      .order("created_at"),
+
+    supabase
+      .from("expenses")
+      .select(
+        `
+        id,
+        title,
+        category,
+        amount,
+        paid_by,
+        expense_date,
+        notes,
+        expense_splits (
+          expense_id,
+          member_id,
+          amount_owed
+        )
+        `
+      )
+      .eq("house_id", id),
+
+    supabase
+      .from("settlements")
+      .select(
+        `
+        id,
+        from_member,
+        to_member,
+        amount,
+        settlement_date
+        `
+      )
+      .eq("house_id", id),
+  ]);
+
+  // =========================================
+  // USER
+  // =========================================
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // MEMBERS
+  // =========================================
 
   const members =
     membersData ?? [];
@@ -86,81 +136,20 @@ export default async function NewSettlementPage({
   }
 
   // =========================================
-  // EXPENSES
+  // EXPENSES + SPLITS
   // =========================================
 
-  const { data: expensesData } =
-    await supabase
-      .from("expenses")
-      .select(
-        `
-        id,
-        title,
-        category,
-        amount,
-        paid_by,
-        expense_date,
-        notes
-        `
-      )
-      .eq("house_id", id);
-
-  const expenses =
-    expensesData ?? [];
-
-  // =========================================
-  // EXPENSE SPLITS
-  // =========================================
-
-  let splits: {
-    expense_id: string;
-    member_id: string;
-    amount_owed: number | string;
-  }[] = [];
-
-  const expenseIds =
-    expenses.map(
-      (expense) => expense.id
+  const {
+    expenses,
+    splits,
+  } =
+    separateEmbeddedSplits(
+      expensesData
     );
-
-  if (expenseIds.length > 0) {
-    const { data: splitData } =
-      await supabase
-        .from("expense_splits")
-        .select(
-          `
-          expense_id,
-          member_id,
-          amount_owed
-          `
-        )
-        .in(
-          "expense_id",
-          expenseIds
-        );
-
-    splits =
-      splitData ?? [];
-  }
 
   // =========================================
   // EXISTING PAYMENTS
   // =========================================
-
-  const {
-    data: settlementsData,
-  } = await supabase
-    .from("settlements")
-    .select(
-      `
-      id,
-      from_member,
-      to_member,
-      amount,
-      settlement_date
-      `
-    )
-    .eq("house_id", id);
 
   const settlements =
     settlementsData ?? [];

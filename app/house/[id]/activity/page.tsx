@@ -306,59 +306,32 @@ export default async function ActivityPage({
   const supabase = await createClient();
 
   // =========================================
-  // USER
+  // LOAD DATA (one round trip)
   // =========================================
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
-
-  // =========================================
-  // HOUSE
-  // =========================================
-
-  const { data: house } =
-    await supabase
-      .from("houses")
-      .select("id, name")
-      .eq("id", id)
-      .single();
-
-  if (!house) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // VERIFY MEMBERSHIP
-  // =========================================
-
-  const { data: currentMember } =
-    await supabase
-      .from("house_members")
-      .select("id")
-      .eq("house_id", id)
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-  if (!currentMember) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // LOAD DATA
-  // =========================================
+  //
+  // These need only the house id, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user.
 
   const [
+    {
+      data: { user },
+    },
+    { data: house },
     membersResult,
     auditLogsResult,
     expensesResult,
     settlementsResult,
     recurringBillsResult,
   ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select("id, name")
+      .eq("id", id)
+      .single(),
+
     supabase
       .from("house_members")
       .select(
@@ -406,8 +379,41 @@ export default async function ActivityPage({
       .eq("house_id", id),
   ]);
 
+  // =========================================
+  // USER
+  // =========================================
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
   const members =
     membersResult.data ?? [];
+
+  // =========================================
+  // VERIFY MEMBERSHIP
+  // =========================================
+
+  // (house_id, user_id) is unique, so this matches
+  // the previous `.eq("user_id", user.id)` lookup.
+  const currentMember =
+    members.find(
+      (member) =>
+        member.user_id ===
+        user.id
+    );
+
+  if (!currentMember) {
+    redirect("/dashboard");
+  }
 
   const auditLogs =
     (auditLogsResult.data ?? []) as AuditLog[];

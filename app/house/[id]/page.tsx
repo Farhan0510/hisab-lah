@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { separateEmbeddedSplits } from "@/lib/expense-splits";
 import { redirect } from "next/navigation";
 import BottomNav from "./bottom-nav";
 import {
@@ -189,9 +190,149 @@ export default async function HousePage({
   const supabase =
     await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // =========================================
+  // DATA (one round trip)
+  // =========================================
+  //
+  // These queries only need the house id, so they
+  // run alongside the auth check. RLS scopes each
+  // one to the signed-in user, and the user check
+  // below still redirects before anything renders.
+  // Splits are embedded in the expenses query.
+
+  const [
+    {
+      data: { user },
+    },
+    {
+      data: house,
+      error: houseError,
+    },
+    {
+      data: membersData,
+    },
+    {
+      data: expensesData,
+    },
+    {
+      data: settlementsData,
+    },
+    {
+      data: recurringBillsData,
+    },
+    {
+      data: customCategoriesData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select("id, name")
+      .eq("id", id)
+      .single(),
+
+    supabase
+      .from("house_members")
+      .select(
+        "id, display_name, user_id, role, created_at"
+      )
+      .eq("house_id", id)
+      .order("created_at"),
+
+    supabase
+      .from("expenses")
+      .select(
+        `
+        id,
+        title,
+        category,
+        amount,
+        paid_by,
+        expense_date,
+        notes,
+        receipt_url,
+        created_at,
+        created_by,
+        expense_splits (
+          expense_id,
+          member_id,
+          amount_owed
+        )
+        `
+      )
+      .eq("house_id", id)
+      .order(
+        "expense_date",
+        {
+          ascending: false,
+        }
+      )
+      .order(
+        "created_at",
+        {
+          ascending: false,
+        }
+      ),
+
+    supabase
+      .from("settlements")
+      .select(
+        `
+        id,
+        from_member,
+        to_member,
+        amount,
+        settlement_date,
+        notes,
+        created_at,
+        created_by,
+        status
+        `
+      )
+      .eq("house_id", id)
+      .order(
+        "settlement_date",
+        {
+          ascending: false,
+        }
+      )
+      .order(
+        "created_at",
+        {
+          ascending: false,
+        }
+      ),
+
+    supabase
+      .from("recurring_bills")
+      .select(
+        `
+        id,
+        title,
+        category,
+        amount,
+        next_due_date,
+        is_active
+        `
+      )
+      .eq("house_id", id)
+      .eq("is_active", true)
+      .order("next_due_date", {
+        ascending: true,
+      }),
+
+    supabase
+      .from("house_categories")
+      .select(
+        `
+        id,
+        name,
+        emoji
+        `
+      )
+      .eq("house_id", id),
+  ]);
 
   if (!user) {
     redirect("/login");
@@ -200,15 +341,6 @@ export default async function HousePage({
   // =========================================
   // HOUSE
   // =========================================
-
-  const {
-    data: house,
-    error: houseError,
-  } = await supabase
-    .from("houses")
-    .select("*")
-    .eq("id", id)
-    .single();
 
   if (
     houseError ||
@@ -229,131 +361,24 @@ export default async function HousePage({
   // MEMBERS
   // =========================================
 
-  const {
-    data: membersData,
-  } = await supabase
-    .from("house_members")
-    .select(
-      "id, display_name, user_id, role, created_at"
-    )
-    .eq("house_id", id)
-    .order("created_at");
-
   const members =
     membersData ?? [];
 
   // =========================================
-  // EXPENSES
+  // EXPENSES + SPLITS
   // =========================================
 
   const {
-    data: expensesData,
-  } = await supabase
-    .from("expenses")
-    .select(
-      `
-      id,
-      title,
-      category,
-      amount,
-      paid_by,
-      expense_date,
-      notes,
-      receipt_url,
-      created_at,
-      created_by
-      `
-    )
-    .eq("house_id", id)
-    .order(
-      "expense_date",
-      {
-        ascending: false,
-      }
-    )
-    .order(
-      "created_at",
-      {
-        ascending: false,
-      }
+    expenses,
+    splits,
+  } =
+    separateEmbeddedSplits(
+      expensesData
     );
-
-  const expenses =
-    expensesData ?? [];
-
-  // =========================================
-  // EXPENSE SPLITS
-  // =========================================
-
-  let splits: {
-    expense_id: string;
-    member_id: string;
-    amount_owed:
-      | number
-      | string;
-  }[] = [];
-
-  const expenseIds =
-    expenses.map(
-      (expense) =>
-        expense.id
-    );
-
-  if (
-    expenseIds.length > 0
-  ) {
-    const {
-      data: splitData,
-    } = await supabase
-      .from(
-        "expense_splits"
-      )
-      .select(
-        "expense_id, member_id, amount_owed"
-      )
-      .in(
-        "expense_id",
-        expenseIds
-      );
-
-    splits =
-      splitData ?? [];
-  }
 
   // =========================================
   // SETTLEMENTS
   // =========================================
-
-  const {
-  data: settlementsData,
-} = await supabase
-  .from("settlements")
-  .select(
-    `
-    id,
-    from_member,
-    to_member,
-    amount,
-    settlement_date,
-    notes,
-    created_at,
-    created_by,
-    status
-    `
-  )
-  .eq("house_id", id)
-  .order(
-    "settlement_date",
-    {
-      ascending: false,
-    }
-  )
-  .order(
-    "created_at",
-    {
-      ascending: false,
-    }
-  );
 
 const settlements =
   settlementsData ?? [];
@@ -365,30 +390,9 @@ const confirmedSettlements =
       "confirmed"
   );
 
-
-      // =========================================
+  // =========================================
   // RECURRING BILLS
   // =========================================
-
-  const {
-    data: recurringBillsData,
-  } = await supabase
-    .from("recurring_bills")
-    .select(
-      `
-      id,
-      title,
-      category,
-      amount,
-      next_due_date,
-      is_active
-      `
-    )
-    .eq("house_id", id)
-    .eq("is_active", true)
-    .order("next_due_date", {
-      ascending: true,
-    });
 
   const recurringBills =
     recurringBillsData ?? [];
@@ -396,19 +400,6 @@ const confirmedSettlements =
   // =========================================
   // CUSTOM CATEGORIES
   // =========================================
-
-  const {
-    data: customCategoriesData,
-  } = await supabase
-    .from("house_categories")
-    .select(
-      `
-      id,
-      name,
-      emoji
-      `
-    )
-    .eq("house_id", id);
 
   const customCategories =
     customCategoriesData ?? [];
@@ -508,32 +499,59 @@ const confirmedSettlements =
           Boolean(userId)
       );
 
-  let avatarProfiles: {
-    id: string;
-    avatar_url: string | null;
-  }[] = [];
-
-  if (
+  // Avatar profiles need the member list and the
+  // snoozes need the user id: one more parallel round.
+  const [
+    avatarProfiles,
+    {
+      data: snoozeRowsData,
+    },
+  ] = await Promise.all([
     linkedUserIds.length > 0
-  ) {
-    const {
-      data: avatarProfileData,
-    } = await supabase
-      .from("profiles")
+      ? supabase
+          .from("profiles")
+          .select(
+            `
+            id,
+            avatar_url
+            `
+          )
+          .in(
+            "id",
+            linkedUserIds
+          )
+          .then(
+            ({ data }) =>
+              (data ?? []) as {
+                id: string;
+                avatar_url: string | null;
+              }[]
+          )
+      : Promise.resolve([]),
+
+    supabase
+      .from(
+        "reminder_snoozes"
+      )
       .select(
         `
-        id,
-        avatar_url
+        reminder_key,
+        snoozed_until
         `
       )
-      .in(
-        "id",
-        linkedUserIds
-      );
-
-    avatarProfiles =
-      avatarProfileData ?? [];
-  }
+      .eq(
+        "house_id",
+        id
+      )
+      .eq(
+        "user_id",
+        user.id
+      )
+      .gt(
+        "snoozed_until",
+        new Date().toISOString()
+      ),
+  ]);
 
   const avatarPathByUserId =
     new Map(
@@ -630,33 +648,8 @@ const confirmedSettlements =
     );
 
   // =========================================
-  // ACTIVE SNOOZES
+  // ACTIVE SNOOZES (fetched with avatar profiles)
   // =========================================
-
-  const {
-    data: snoozeRowsData,
-  } = await supabase
-    .from(
-      "reminder_snoozes"
-    )
-    .select(
-      `
-      reminder_key,
-      snoozed_until
-      `
-    )
-    .eq(
-      "house_id",
-      id
-    )
-    .eq(
-      "user_id",
-      user.id
-    )
-    .gt(
-      "snoozed_until",
-      new Date().toISOString()
-    );
 
   const snoozedKeys =
     new Set(

@@ -26,12 +26,59 @@ export default async function NewExpensePage({
     await createClient();
 
   // =========================================
+  // DATA (one round trip)
+  // =========================================
+  //
+  // These need only the house id, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user.
+
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+    {
+      data: customCategoriesData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select("id, name")
+      .eq("id", id)
+      .single(),
+
+    supabase
+      .from("house_members")
+      .select(
+        `
+        id,
+        display_name,
+        user_id
+        `
+      )
+      .eq("house_id", id)
+      .order("created_at"),
+
+    supabase
+      .from("house_categories")
+      .select(
+        `
+        id,
+        name,
+        emoji
+        `
+      )
+      .eq("house_id", id)
+      .order("name"),
+  ]);
+
+  // =========================================
   // USER
   // =========================================
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   if (!user) {
     redirect("/login");
@@ -41,13 +88,6 @@ export default async function NewExpensePage({
   // HOUSE
   // =========================================
 
-  const { data: house } =
-    await supabase
-      .from("houses")
-      .select("id, name")
-      .eq("id", id)
-      .single();
-
   if (!house) {
     redirect("/dashboard");
   }
@@ -56,14 +96,14 @@ export default async function NewExpensePage({
   // VERIFY CURRENT USER
   // =========================================
 
-  const {
-    data: currentMember,
-  } = await supabase
-    .from("house_members")
-    .select("id")
-    .eq("house_id", id)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  // (house_id, user_id) is unique, so this matches
+  // the previous `.eq("user_id", user.id)` lookup.
+  const currentMember =
+    (membersData ?? []).find(
+      (member) =>
+        member.user_id ===
+        user.id
+    );
 
   if (!currentMember) {
     redirect("/dashboard");
@@ -73,38 +113,20 @@ export default async function NewExpensePage({
   // ROOMMATES
   // =========================================
 
-  const { data: membersData } =
-    await supabase
-      .from("house_members")
-      .select(
-        `
-        id,
-        display_name
-        `
-      )
-      .eq("house_id", id)
-      .order("created_at");
-
+  // user_id was only needed for the check above;
+  // the form receives the same shape as before.
   const members =
-    membersData ?? [];
+    (membersData ?? []).map(
+      (member) => ({
+        id: member.id,
+        display_name:
+          member.display_name,
+      })
+    );
 
   // =========================================
   // CUSTOM CATEGORIES
   // =========================================
-
-  const {
-    data: customCategoriesData,
-  } = await supabase
-    .from("house_categories")
-    .select(
-      `
-      id,
-      name,
-      emoji
-      `
-    )
-    .eq("house_id", id)
-    .order("name");
 
   const customCategories =
     customCategoriesData ?? [];

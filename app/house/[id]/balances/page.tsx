@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { separateEmbeddedSplits } from "@/lib/expense-splits";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "../bottom-nav";
@@ -94,38 +95,33 @@ export default async function BalancesPage({
     await createClient();
 
   // =========================================
-  // USER
+  // DATA (one round trip)
   // =========================================
+  //
+  // Everything here needs only the house id, so it
+  // runs alongside the auth check; RLS scopes each
+  // query to the signed-in user. Splits are embedded.
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+    { data: expensesData },
+    {
+      data: settlementsData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
 
-  if (!user) {
-    redirect("/login");
-  }
-
-  // =========================================
-  // HOUSE
-  // =========================================
-
-  const { data: house } =
-    await supabase
+    supabase
       .from("houses")
       .select("id, name")
       .eq("id", id)
-      .single();
+      .single(),
 
-  if (!house) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // MEMBERS
-  // =========================================
-
-  const { data: membersData } =
-    await supabase
+    supabase
       .from("house_members")
       .select(
         `
@@ -137,7 +133,67 @@ export default async function BalancesPage({
         `
       )
       .eq("house_id", id)
-      .order("created_at");
+      .order("created_at"),
+
+    supabase
+      .from("expenses")
+      .select(
+        `
+        id,
+        title,
+        category,
+        amount,
+        paid_by,
+        expense_date,
+        notes,
+        balance_group,
+        expense_splits (
+          expense_id,
+          member_id,
+          amount_owed
+        )
+        `
+      )
+      .eq("house_id", id),
+
+    supabase
+      .from("settlements")
+      .select(
+        `
+        id,
+        from_member,
+        to_member,
+        amount,
+        settlement_date,
+        status,
+        created_at
+        `
+      )
+      .eq("house_id", id)
+      .order("created_at", {
+        ascending: false,
+      }),
+  ]);
+
+  // =========================================
+  // USER
+  // =========================================
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // MEMBERS
+  // =========================================
 
   const members =
     membersData ?? [];
@@ -164,7 +220,7 @@ export default async function BalancesPage({
     );
 
   // =========================================
-  // MEMBER AVATARS
+  // MEMBER AVATARS + PAYMENT METHODS (parallel)
   // =========================================
 
   const linkedUserIds =
@@ -180,32 +236,64 @@ export default async function BalancesPage({
           Boolean(userId)
       );
 
-  let profileAvatars: {
-    id: string;
-    avatar_url: string | null;
-  }[] = [];
+  const memberIds =
+    members.map(
+      (member) =>
+        member.id
+    );
 
-  if (
+  const [
+    profileAvatars,
+    paymentMethods,
+  ] = await Promise.all([
     linkedUserIds.length > 0
-  ) {
-    const {
-      data: profileAvatarData,
-    } = await supabase
-      .from("profiles")
-      .select(
-        `
-        id,
-        avatar_url
-        `
-      )
-      .in(
-        "id",
-        linkedUserIds
-      );
+      ? supabase
+          .from("profiles")
+          .select(
+            `
+            id,
+            avatar_url
+            `
+          )
+          .in(
+            "id",
+            linkedUserIds
+          )
+          .then(
+            ({ data }) =>
+              (data ?? []) as {
+                id: string;
+                avatar_url: string | null;
+              }[]
+          )
+      : Promise.resolve([]),
 
-    profileAvatars =
-      profileAvatarData ?? [];
-  }
+    memberIds.length > 0
+      ? supabase
+          .from(
+            "member_payment_methods"
+          )
+          .select(
+            `
+            house_member_id,
+            provider,
+            qr_path
+            `
+          )
+          .in(
+            "house_member_id",
+            memberIds
+          )
+          .then(
+            ({ data }) =>
+              (data ?? []) as {
+                house_member_id: string;
+                provider: string;
+                qr_path: string;
+              }[]
+          )
+      : Promise.resolve([]),
+  ]);
 
   const avatarPathByUserId =
     new Map(
@@ -254,95 +342,20 @@ export default async function BalancesPage({
   }
 
   // =========================================
-  // EXPENSES
+  // EXPENSES + SPLITS
   // =========================================
 
-  const { data: expensesData } =
-    await supabase
-      .from("expenses")
-      .select(
-  `
-  id,
-  title,
-  category,
-  amount,
-  paid_by,
-  expense_date,
-  notes,
-  balance_group
-  `
-)
-      .eq("house_id", id);
-
-  const expenses =
-    expensesData ?? [];
-
-  // =========================================
-  // SPLITS
-  // =========================================
-
-  let splits: {
-    expense_id: string;
-    member_id: string;
-    amount_owed:
-      | number
-      | string;
-  }[] = [];
-
-  const expenseIds =
-    expenses.map(
-      (expense) =>
-        expense.id
+  const {
+    expenses,
+    splits,
+  } =
+    separateEmbeddedSplits(
+      expensesData
     );
-
-  if (
-    expenseIds.length > 0
-  ) {
-    const {
-      data: splitData,
-    } = await supabase
-      .from(
-        "expense_splits"
-      )
-      .select(
-        `
-        expense_id,
-        member_id,
-        amount_owed
-        `
-      )
-      .in(
-        "expense_id",
-        expenseIds
-      );
-
-    splits =
-      splitData ?? [];
-  }
 
    // =========================================
   // SETTLEMENTS
   // =========================================
-
-  const {
-    data: settlementsData,
-  } = await supabase
-    .from("settlements")
-    .select(
-      `
-      id,
-      from_member,
-      to_member,
-      amount,
-      settlement_date,
-      status,
-      created_at
-      `
-    )
-    .eq("house_id", id)
-    .order("created_at", {
-      ascending: false,
-    });
 
   const settlements =
     settlementsData ?? [];
@@ -437,46 +450,6 @@ const currentDailyBalance =
         currentMember.id
     );
 
-  // =========================================
-  // PAYMENT METHODS
-  // =========================================
-
-  const memberIds =
-    members.map(
-      (member) =>
-        member.id
-    );
-
-  let paymentMethods: {
-    house_member_id: string;
-    provider: string;
-    qr_path: string;
-  }[] = [];
-
-  if (
-    memberIds.length > 0
-  ) {
-    const {
-      data: paymentMethodsData,
-    } = await supabase
-      .from(
-        "member_payment_methods"
-      )
-      .select(
-        `
-        house_member_id,
-        provider,
-        qr_path
-        `
-      )
-      .in(
-        "house_member_id",
-        memberIds
-      );
-
-    paymentMethods =
-      paymentMethodsData ?? [];
-  }
 
   const paymentMethodMap =
     new Map(

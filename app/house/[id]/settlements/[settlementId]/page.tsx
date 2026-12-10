@@ -53,12 +53,53 @@ export default async function SettlementDetailsPage({
   const supabase = await createClient();
 
   // =========================================
+  // DATA (one round trip)
+  // =========================================
+  //
+  // These need only the route ids, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user.
+
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+    { data: settlement },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select("id, name, created_by")
+      .eq("id", id)
+      .single(),
+
+    supabase
+      .from("house_members")
+      .select(
+        `
+        id,
+        display_name,
+        user_id
+        `
+      )
+      .eq("house_id", id),
+
+    supabase
+      .from("settlements")
+      .select(
+        "id, from_member, to_member, amount, settlement_date, notes, proof_url, created_at, created_by, status, confirmed_at, rejected_at"
+      )
+      .eq("id", settlementId)
+      .eq("house_id", id)
+      .single(),
+  ]);
+
+  // =========================================
   // USER
   // =========================================
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   if (!user) {
     redirect("/login");
@@ -68,12 +109,6 @@ export default async function SettlementDetailsPage({
   // HOUSE
   // =========================================
 
-  const { data: house } = await supabase
-    .from("houses")
-    .select("id, name, created_by")
-    .eq("id", id)
-    .single();
-
   if (!house) {
     redirect("/dashboard");
   }
@@ -82,12 +117,13 @@ export default async function SettlementDetailsPage({
   // VERIFY CURRENT USER IS A MEMBER
   // =========================================
 
-  const { data: currentMember } = await supabase
-    .from("house_members")
-    .select("id")
-    .eq("house_id", id)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const members = membersData ?? [];
+
+  // (house_id, user_id) is unique, so this matches
+  // the previous `.eq("user_id", user.id)` lookup.
+  const currentMember = members.find(
+    (member) => member.user_id === user.id
+  );
 
   if (!currentMember) {
     redirect("/dashboard");
@@ -96,16 +132,6 @@ export default async function SettlementDetailsPage({
   // =========================================
   // PAYMENT
   // =========================================
-
-   const { data: settlement } =
-    await supabase
-      .from("settlements")
-      .select(
-        "id, from_member, to_member, amount, settlement_date, notes, proof_url, created_at, created_by, status, confirmed_at, rejected_at"
-      )
-      .eq("id", settlementId)
-      .eq("house_id", id)
-      .single();
 
     if (!settlement) {
     redirect(
@@ -124,18 +150,6 @@ export default async function SettlementDetailsPage({
   // =========================================
   // MEMBERS
   // =========================================
-
-  const { data: membersData } = await supabase
-    .from("house_members")
-    .select(
-      `
-      id,
-      display_name
-      `
-    )
-    .eq("house_id", id);
-
-  const members = membersData ?? [];
 
   const memberMap = new Map(
     members.map((member) => [

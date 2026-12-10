@@ -38,9 +38,72 @@ export default async function RecurringBillDetailPage({
 
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // =========================================
+  // DATA (one round trip)
+  // =========================================
+  //
+  // These need only the route ids, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user. Splits are embedded.
+
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    { data: membersData },
+    { data: billRow },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select("id, name, created_by")
+      .eq("id", id)
+      .single(),
+
+    supabase
+      .from("house_members")
+      .select(
+        `
+        id,
+        display_name,
+        user_id,
+        role,
+        created_at
+        `
+      )
+      .eq("house_id", id)
+      .order("created_at"),
+
+    supabase
+      .from("recurring_bills")
+      .select(
+        `
+        id,
+        house_id,
+        title,
+        category,
+        amount,
+        paid_by,
+        frequency,
+        next_due_date,
+        notes,
+        is_active,
+        split_method,
+        created_by,
+        created_at,
+        recurring_bill_splits (
+          id,
+          member_id,
+          split_value
+        )
+        `
+      )
+      .eq("id", billId)
+      .eq("house_id", id)
+      .single(),
+  ]);
 
   if (!user) {
     redirect("/login");
@@ -50,12 +113,6 @@ export default async function RecurringBillDetailPage({
   // HOUSE
   // =========================================
 
-  const { data: house } = await supabase
-    .from("houses")
-    .select("id, name, created_by")
-    .eq("id", id)
-    .single();
-
   if (!house) {
     redirect("/dashboard");
   }
@@ -63,20 +120,6 @@ export default async function RecurringBillDetailPage({
   // =========================================
   // MEMBERS
   // =========================================
-
-  const { data: membersData } = await supabase
-    .from("house_members")
-    .select(
-      `
-      id,
-      display_name,
-      user_id,
-      role,
-      created_at
-      `
-    )
-    .eq("house_id", id)
-    .order("created_at");
 
   const members = membersData ?? [];
 
@@ -92,30 +135,7 @@ export default async function RecurringBillDetailPage({
   // BILL
   // =========================================
 
-  const { data: bill } = await supabase
-    .from("recurring_bills")
-    .select(
-      `
-      id,
-      house_id,
-      title,
-      category,
-      amount,
-      paid_by,
-      frequency,
-      next_due_date,
-      notes,
-      is_active,
-      split_method,
-      created_by,
-      created_at
-      `
-    )
-    .eq("id", billId)
-    .eq("house_id", id)
-    .single();
-
-  if (!bill) {
+  if (!billRow) {
     return (
       <main className="min-h-screen bg-[var(--background)] px-5 py-8 text-[var(--text-primary)]">
         <div className="mx-auto max-w-md">
@@ -134,22 +154,20 @@ export default async function RecurringBillDetailPage({
     );
   }
 
+  const {
+    recurring_bill_splits: splitRowsData,
+    ...bill
+  } = billRow;
+
   // =========================================
   // SPLITS
   // =========================================
 
-  const { data: splitRowsData } = await supabase
-    .from("recurring_bill_splits")
-    .select(
-      `
-      id,
-      member_id,
-      split_value
-      `
-    )
-    .eq("recurring_bill_id", billId);
-
-  const splitRows = splitRowsData ?? [];
+  const splitRows: {
+    id: string;
+    member_id: string;
+    split_value: number | string | null;
+  }[] = splitRowsData ?? [];
 
   // =========================================
   // LOOKUPS + PERMISSIONS

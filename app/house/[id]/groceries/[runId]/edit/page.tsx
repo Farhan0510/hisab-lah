@@ -29,40 +29,79 @@ export default async function EditGroceryRunPage({
   const supabase =
     await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // These need only the route ids, so they run
+  // alongside the auth check; RLS scopes each one
+  // to the signed-in user.
+  const [
+    {
+      data: { user },
+    },
+    {
+      data: house,
+    },
+    {
+      data: membersData,
+    },
+    {
+      data: run,
+    },
+    {
+      data: selectedRows,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select("id, name")
+      .eq("id", id)
+      .single(),
+
+    supabase
+      .from("house_members")
+      .select(
+        `
+        id,
+        display_name,
+        user_id,
+        created_at
+        `
+      )
+      .eq("house_id", id)
+      .order("created_at"),
+
+    supabase
+      .from("grocery_runs")
+      .select(
+        `
+        id,
+        title,
+        shopping_date,
+        status
+        `
+      )
+      .eq("id", runId)
+      .eq("house_id", id)
+      .maybeSingle(),
+
+    supabase
+      .from(
+        "grocery_run_members"
+      )
+      .select("member_id")
+      .eq(
+        "grocery_run_id",
+        runId
+      ),
+  ]);
 
   if (!user) {
     redirect("/login");
   }
 
-  const {
-    data: house,
-  } = await supabase
-    .from("houses")
-    .select("id, name")
-    .eq("id", id)
-    .single();
-
   if (!house) {
     redirect("/dashboard");
   }
-
-  const {
-    data: membersData,
-  } = await supabase
-    .from("house_members")
-    .select(
-      `
-      id,
-      display_name,
-      user_id,
-      created_at
-      `
-    )
-    .eq("house_id", id)
-    .order("created_at");
 
   const members =
     membersData ?? [];
@@ -78,22 +117,6 @@ export default async function EditGroceryRunPage({
     redirect("/dashboard");
   }
 
-  const {
-    data: run,
-  } = await supabase
-    .from("grocery_runs")
-    .select(
-      `
-      id,
-      title,
-      shopping_date,
-      status
-      `
-    )
-    .eq("id", runId)
-    .eq("house_id", id)
-    .maybeSingle();
-
   if (!run) {
     redirect(
       `/house/${id}/groceries`
@@ -108,18 +131,6 @@ export default async function EditGroceryRunPage({
       `/house/${id}/groceries/${runId}`
     );
   }
-
-  const {
-    data: selectedRows,
-  } = await supabase
-    .from(
-      "grocery_run_members"
-    )
-    .select("member_id")
-    .eq(
-      "grocery_run_id",
-      runId
-    );
 
   const selectedIds =
     (

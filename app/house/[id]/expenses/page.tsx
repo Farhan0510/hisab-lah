@@ -114,207 +114,6 @@ export default async function ExpensesPage({
     await createClient();
 
   // =========================================
-  // USER
-  // =========================================
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
-
-  // =========================================
-  // HOUSE
-  // =========================================
-
-  const { data: house } =
-    await supabase
-      .from("houses")
-      .select(
-        "id, name, created_by"
-      )
-      .eq("id", id)
-      .single();
-
-  if (!house) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // VERIFY MEMBERSHIP
-  // =========================================
-
-  const {
-    data: currentMember,
-  } = await supabase
-    .from("house_members")
-    .select("id")
-    .eq("house_id", id)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (!currentMember) {
-    redirect("/dashboard");
-  }
-
-  // =========================================
-  // MEMBERS
-  // =========================================
-
-  const {
-    data: membersData,
-  } = await supabase
-    .from("house_members")
-    .select(
-  "id, display_name, user_id"
-)
-    .eq("house_id", id)
-    .order("display_name");
-
-  const members =
-    membersData ?? [];
-
-  const memberMap =
-    new Map(
-      members.map(
-        (member) => [
-          member.id,
-          member.display_name,
-        ]
-      )
-    );
-
-  // =========================================
-  // CUSTOM CATEGORIES
-  // =========================================
-
-  const {
-    data: customCategoriesData,
-  } = await supabase
-    .from("house_categories")
-    .select(
-      `
-      id,
-      name,
-      emoji
-      `
-    )
-    .eq("house_id", id)
-    .order("name");
-
-  const customCategories =
-    customCategoriesData ?? [];
-
-  const customCategoryMap =
-    new Map(
-      customCategories.map(
-        (category) => [
-          category.name
-            .trim()
-            .toLowerCase(),
-          {
-            name:
-              category.name,
-            emoji:
-              category.emoji,
-          },
-        ]
-      )
-    );
-
-      // =========================================
-  // MEMBER AVATARS
-  // =========================================
-
-  const linkedUserIds =
-    members
-      .map(
-        (member) =>
-          member.user_id
-      )
-      .filter(
-        (
-          userId
-        ): userId is string =>
-          Boolean(userId)
-      );
-
-  let avatarProfiles: {
-    id: string;
-    avatar_url: string | null;
-  }[] = [];
-
-  if (
-    linkedUserIds.length > 0
-  ) {
-    const {
-      data: avatarProfileData,
-    } = await supabase
-      .from("profiles")
-      .select(
-        `
-        id,
-        avatar_url
-        `
-      )
-      .in(
-        "id",
-        linkedUserIds
-      );
-
-    avatarProfiles =
-      avatarProfileData ?? [];
-  }
-
-  const avatarPathByUserId =
-    new Map(
-      avatarProfiles.map(
-        (profile) => [
-          profile.id,
-          profile.avatar_url,
-        ]
-      )
-    );
-
-  const avatarUrlByMemberId =
-    new Map<
-      string,
-      string
-    >();
-
-  for (const member of members) {
-    if (!member.user_id) {
-      continue;
-    }
-
-    const avatarPath =
-      avatarPathByUserId.get(
-        member.user_id
-      );
-
-    if (!avatarPath) {
-      continue;
-    }
-
-    const { data } =
-      await supabase.storage
-        .from("avatars")
-        .createSignedUrl(
-          avatarPath,
-          60 * 60
-        );
-
-    if (data?.signedUrl) {
-      avatarUrlByMemberId.set(
-        member.id,
-        data.signedUrl
-      );
-    }
-  }
-
-  // =========================================
   // FILTER VALUES
   // =========================================
 
@@ -434,10 +233,60 @@ export default async function ExpensesPage({
         );
   }
 
-  const {
-    data: expensesData,
-  } =
-    await expenseQuery
+  // =========================================
+  // DATA (one round trip)
+  // =========================================
+  //
+  // These queries need only the house id and the
+  // filters, so they run alongside the auth check;
+  // RLS scopes each one to the signed-in user.
+
+  const [
+    {
+      data: { user },
+    },
+    { data: house },
+    {
+      data: membersData,
+    },
+    {
+      data: customCategoriesData,
+    },
+    {
+      data: expensesData,
+    },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+
+    supabase
+      .from("houses")
+      .select(
+        "id, name, created_by"
+      )
+      .eq("id", id)
+      .single(),
+
+    supabase
+      .from("house_members")
+      .select(
+        "id, display_name, user_id"
+      )
+      .eq("house_id", id)
+      .order("display_name"),
+
+    supabase
+      .from("house_categories")
+      .select(
+        `
+        id,
+        name,
+        emoji
+        `
+      )
+      .eq("house_id", id)
+      .order("name"),
+
+    expenseQuery
       .order(
         "expense_date",
         {
@@ -449,7 +298,169 @@ export default async function ExpensesPage({
         {
           ascending: false,
         }
+      ),
+  ]);
+
+  // =========================================
+  // USER
+  // =========================================
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  // =========================================
+  // HOUSE
+  // =========================================
+
+  if (!house) {
+    redirect("/dashboard");
+  }
+
+  // =========================================
+  // MEMBERS + VERIFY MEMBERSHIP
+  // =========================================
+
+  const members =
+    membersData ?? [];
+
+  // (house_id, user_id) is unique, so this matches
+  // the previous `.eq("user_id", user.id)` lookup.
+  const currentMember =
+    members.find(
+      (member) =>
+        member.user_id ===
+        user.id
+    );
+
+  if (!currentMember) {
+    redirect("/dashboard");
+  }
+
+  const memberMap =
+    new Map(
+      members.map(
+        (member) => [
+          member.id,
+          member.display_name,
+        ]
+      )
+    );
+
+  // =========================================
+  // CUSTOM CATEGORIES
+  // =========================================
+
+  const customCategories =
+    customCategoriesData ?? [];
+
+  const customCategoryMap =
+    new Map(
+      customCategories.map(
+        (category) => [
+          category.name
+            .trim()
+            .toLowerCase(),
+          {
+            name:
+              category.name,
+            emoji:
+              category.emoji,
+          },
+        ]
+      )
+    );
+
+
+      // =========================================
+  // MEMBER AVATARS
+  // =========================================
+
+  const linkedUserIds =
+    members
+      .map(
+        (member) =>
+          member.user_id
+      )
+      .filter(
+        (
+          userId
+        ): userId is string =>
+          Boolean(userId)
       );
+
+  let avatarProfiles: {
+    id: string;
+    avatar_url: string | null;
+  }[] = [];
+
+  if (
+    linkedUserIds.length > 0
+  ) {
+    const {
+      data: avatarProfileData,
+    } = await supabase
+      .from("profiles")
+      .select(
+        `
+        id,
+        avatar_url
+        `
+      )
+      .in(
+        "id",
+        linkedUserIds
+      );
+
+    avatarProfiles =
+      avatarProfileData ?? [];
+  }
+
+  const avatarPathByUserId =
+    new Map(
+      avatarProfiles.map(
+        (profile) => [
+          profile.id,
+          profile.avatar_url,
+        ]
+      )
+    );
+
+  const avatarUrlByMemberId =
+    new Map<
+      string,
+      string
+    >();
+
+  for (const member of members) {
+    if (!member.user_id) {
+      continue;
+    }
+
+    const avatarPath =
+      avatarPathByUserId.get(
+        member.user_id
+      );
+
+    if (!avatarPath) {
+      continue;
+    }
+
+    const { data } =
+      await supabase.storage
+        .from("avatars")
+        .createSignedUrl(
+          avatarPath,
+          60 * 60
+        );
+
+    if (data?.signedUrl) {
+      avatarUrlByMemberId.set(
+        member.id,
+        data.signedUrl
+      );
+    }
+  }
 
   const expenses =
     expensesData ?? [];
