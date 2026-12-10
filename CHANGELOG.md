@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Loading skeletons (`loading.tsx`) for the dashboard and house routes, so navigation responds instantly and dynamic routes can prefetch.
 - `supabase/migrations/20260101_baseline_schema.sql`: schema-only baseline (tables, FKs, indexes, triggers, RLS, policies, grants, buckets) generated from the production catalogs (applied to staging and verified identical to production); the hardening migration was not a full schema.
 - Offline page (`/offline`) served by the service worker when a navigation fails.
 - "New version available — Refresh" toast that activates the waiting service worker and reloads.
