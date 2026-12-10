@@ -8,11 +8,42 @@ import {
 } from "next/server";
 
 export async function updateSession(
-  request: NextRequest
+  request: NextRequest,
+  extraRequestHeaders: Record<
+    string,
+    string
+  > = {}
 ) {
+  // Rebuilt on every NextResponse.next so the forwarded
+  // request carries both the refreshed cookies and the
+  // extra headers (e.g. the per-request CSP nonce).
+  const forwardedHeaders = () => {
+    const headers =
+      new Headers(
+        request.headers
+      );
+
+    for (const [
+      name,
+      value,
+    ] of Object.entries(
+      extraRequestHeaders
+    )) {
+      headers.set(
+        name,
+        value
+      );
+    }
+
+    return headers;
+  };
+
   let response =
     NextResponse.next({
-      request,
+      request: {
+        headers:
+          forwardedHeaders(),
+      },
     });
 
   const supabase =
@@ -43,7 +74,10 @@ export async function updateSession(
 
             response =
               NextResponse.next({
-                request,
+                request: {
+                  headers:
+                    forwardedHeaders(),
+                },
               });
 
             cookiesToSet.forEach(

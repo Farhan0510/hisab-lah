@@ -3,6 +3,10 @@ import type {
   Viewport,
 } from "next";
 
+import {
+  connection,
+} from "next/server";
+
 import "./globals.css";
 import ServiceWorkerRegister from "./service-worker-register";
 
@@ -58,9 +62,13 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: LayoutProps<"/">) {
+  // The CSP nonce (proxy.ts) is applied at request time,
+  // so no page may be prerendered without one.
+  await connection();
+
   return (
     <html
       lang="en"
