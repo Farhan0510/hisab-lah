@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 
-import SkeletonBottomNav from "./skeleton-bottom-nav";
-
 // Route-level loading skeletons. They mirror the page shells
 // (px-5 pt-7, max-w-md, 18–22px cards) so navigation shows the
 // layout immediately while the server fetches data.
+//
+// The bottom nav is passed in (see skeleton-bottom-nav.tsx)
+// so skeletons without it do not ship the client nav code.
 
 export function Bone({
   className = "",
@@ -21,10 +22,10 @@ export function Bone({
 
 function Shell({
   children,
-  withNav,
+  nav,
 }: {
   children: ReactNode;
-  withNav: boolean;
+  nav?: ReactNode;
 }) {
   return (
     <main
@@ -37,13 +38,13 @@ function Shell({
 
       <div
         className={`mx-auto max-w-md ${
-          withNav ? "pb-28" : "pb-12"
+          nav ? "pb-28" : "pb-12"
         }`}
       >
         {children}
       </div>
 
-      {withNav && <SkeletonBottomNav />}
+      {nav}
     </main>
   );
 }
@@ -91,9 +92,13 @@ function SectionLabel() {
   return <Bone className="mt-7 h-3 w-24" />;
 }
 
-export function HomeSkeleton() {
+export function HomeSkeleton({
+  nav,
+}: {
+  nav?: ReactNode;
+}) {
   return (
-    <Shell withNav>
+    <Shell nav={nav}>
       <PageHeader />
 
       <div className="mt-6 rounded-[22px] border border-[var(--border)] bg-[var(--surface)] p-5">
@@ -123,12 +128,12 @@ export function HomeSkeleton() {
 }
 
 export function ListSkeleton({
-  withNav = true,
+  nav,
 }: {
-  withNav?: boolean;
+  nav?: ReactNode;
 }) {
   return (
-    <Shell withNav={withNav}>
+    <Shell nav={nav}>
       <PageHeader />
 
       <div className="mt-5 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
@@ -145,12 +150,12 @@ export function ListSkeleton({
 }
 
 export function DetailSkeleton({
-  withNav = true,
+  nav,
 }: {
-  withNav?: boolean;
+  nav?: ReactNode;
 }) {
   return (
-    <Shell withNav={withNav}>
+    <Shell nav={nav}>
       <Bone className="h-4 w-16" />
 
       <Bone className="mt-6 h-3 w-24" />
