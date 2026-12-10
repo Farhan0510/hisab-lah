@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { getSiteUrl } from "@/lib/site-url";
 
 export async function requestPasswordReset(
   formData: FormData
@@ -20,8 +21,7 @@ export async function requestPasswordReset(
   }
 
   const origin =
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    "http://localhost:3000";
+    getSiteUrl();
 
   const { error } =
     await supabase.auth.resetPasswordForEmail(

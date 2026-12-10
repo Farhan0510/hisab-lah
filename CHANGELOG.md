@@ -5,12 +5,13 @@
 ### Added
 - `supabase/migrations/20260101_baseline_schema.sql`: schema-only baseline (tables, FKs, indexes, triggers, RLS, policies, grants, buckets) generated from the production catalogs (applied to staging and verified identical to production); the hardening migration was not a full schema.
 - Offline page (`/offline`) served by the service worker when a navigation fails.
-- "New version available — Refresh" toast that activates the waiting service worker and reloads.
+- "New version available â€” Refresh" toast that activates the waiting service worker and reloads.
 - Manifest `id`, `scope`, `lang` and `categories`.
 - CLAUDE.md with commands, architecture and change-logging rules.
 - CHANGELOG.md.
 
 ### Changed
+- Password-reset links fall back to the Vercel deployment URL (then localhost) when `NEXT_PUBLIC_SITE_URL` is unset, so previews link back to themselves.
 - Service worker rewritten: network-only navigations, cache-first capped `/_next/static/`, stale-while-revalidate icons/manifest; never caches pages, RSC, API or cross-origin (Supabase) requests.
 - Service worker cache name and registration URL are tied to the build ID (git SHA); no more auto `skipWaiting`/`clients.claim`.
 - Safe-area insets applied to the page body and BottomNav (top/left/right/bottom).
