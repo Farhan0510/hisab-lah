@@ -11,6 +11,7 @@
 - CHANGELOG.md.
 
 ### Changed
+- Vercel function region pinned to `icn1` (Seoul, next to the Supabase prod database) in `vercel.json`.
 - Password-reset links fall back to the Vercel deployment URL (then localhost) when `NEXT_PUBLIC_SITE_URL` is unset, so previews link back to themselves.
 - Service worker rewritten: network-only navigations, cache-first capped `/_next/static/`, stale-while-revalidate icons/manifest; never caches pages, RSC, API or cross-origin (Supabase) requests.
 - Service worker cache name and registration URL are tied to the build ID (git SHA); no more auto `skipWaiting`/`clients.claim`.
