@@ -13,6 +13,7 @@
 - CHANGELOG.md.
 
 ### Changed
+- Google sign-in loads supabase-js on demand (warmed on hover/focus): /login and /signup first-load JS 200 KB → 136 KB gz.
 - Avatar URLs are signed in one `createSignedUrls` request per page and reused per viewer (2h expiry, reused while ≥1h remains) so the browser caches avatar images; payment QR codes are batch-signed but never reused.
 - Server pages fetch independent Supabase queries in parallel (`Promise.all`, auth check included) and embed expense splits in the expenses query; home goes from ~11 sequential round trips to 3, insights/expenses/dashboard to 1–3.
 - Vercel function region pinned to `icn1` (Seoul, next to the Supabase prod database) in `vercel.json`.

@@ -1,7 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+
+// supabase-js (~66 KB gz) is only needed once the
+// button is used, so it is loaded on demand instead of
+// shipping with the login/signup pages.
+function loadSupabaseClient() {
+  return import("@/lib/supabase/client");
+}
 
 export default function GoogleLoginButton({
   next = "/dashboard",
@@ -20,8 +26,23 @@ export default function GoogleLoginButton({
     setLoading(true);
     setError(null);
 
-    const supabase =
-      createClient();
+    let supabase;
+
+    try {
+      const { createClient } =
+        await loadSupabaseClient();
+
+      supabase =
+        createClient();
+    } catch {
+      setLoading(false);
+
+      setError(
+        "Could not start Google sign-in. Check your connection and try again."
+      );
+
+      return;
+    }
 
     const safeNext =
       next.startsWith("/") &&
@@ -63,6 +84,13 @@ export default function GoogleLoginButton({
         onClick={
           signInWithGoogle
         }
+        // Warm the chunk as soon as the user shows intent.
+        onPointerEnter={() => {
+          void loadSupabaseClient().catch(() => {});
+        }}
+        onFocus={() => {
+          void loadSupabaseClient().catch(() => {});
+        }}
         disabled={loading}
         className="flex w-full items-center justify-center gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-[var(--surface-hover)] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
       >
