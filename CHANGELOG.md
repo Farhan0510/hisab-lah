@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Security: new payments must be inserted as `pending` with no confirmation metadata, and `settlements.status` defaults to `pending` (`20261211_settlements_insert_pending_only.sql`).
 - Security: members can no longer move their membership to another house, change their role or relink user_id (`20261211_lock_house_member_updates.sql` trigger + tightened own-row policy).
 
 ### Added
