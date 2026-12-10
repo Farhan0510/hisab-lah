@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- Security: members can no longer move their membership to another house, change their role or relink user_id (`20261211_lock_house_member_updates.sql` trigger + tightened own-row policy).
+
 ### Added
 - `supabase/migrations/20261210_perf_indexes.sql`: indexes on audit_logs(house_id, created_at), expense_comments(expense_id, created_at), recurring_bills(house_id, next_due_date), expenses(house_id, expense_date, created_at).
 - Loading skeletons (`loading.tsx`) for the dashboard and house routes, so navigation responds instantly and dynamic routes can prefetch.
