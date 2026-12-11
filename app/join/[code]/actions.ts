@@ -3,6 +3,10 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { writeAuditLog } from "@/lib/audit";
+import {
+  consumeRateLimit,
+  getClientIp,
+} from "@/lib/rate-limit";
 
 export async function claimMember(
   memberId: string,
@@ -24,6 +28,24 @@ export async function claimMember(
   if (!normalizedCode) {
     return {
       error: "Invalid invite code.",
+    };
+  }
+
+  // Per-IP attempts; failed codes per user are
+  // limited inside claim_house_member itself.
+  const rateLimit =
+    await consumeRateLimit(
+      supabase,
+      "invite",
+      {
+        ip: await getClientIp(),
+      }
+    );
+
+  if (!rateLimit.allowed) {
+    return {
+      error:
+        rateLimit.message,
     };
   }
 

@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { writeAuditLog } from "@/lib/audit";
-import { randomInt } from "node:crypto";
+import { generateInviteCode } from "@/lib/invite-code";
 
 export type ProfileActionState = {
   error: string | null;
@@ -715,25 +715,6 @@ export async function deleteHouse(
 // =========================================
 // REGENERATE INVITE CODE
 // =========================================
-
-const INVITE_ALPHABET =
-  "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-function generateInviteCode() {
-  let code = "";
-
-  for (let index = 0; index < 6; index++) {
-    code +=
-      INVITE_ALPHABET[
-        randomInt(
-          0,
-          INVITE_ALPHABET.length
-        )
-      ];
-  }
-
-  return code;
-}
 
 export async function regenerateInviteCode(
   houseId: string

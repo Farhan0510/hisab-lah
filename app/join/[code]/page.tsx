@@ -2,6 +2,11 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import ClaimMemberButton from "./claim-member-button";
+import {
+  consumeRateLimit,
+  getClientIp,
+  RATE_LIMITED_PG_CODE,
+} from "@/lib/rate-limit";
 
 function initials(name: string) {
   return String(name)
@@ -11,6 +16,58 @@ function initials(name: string) {
     .join("")
     .slice(0, 2)
     .toUpperCase();
+}
+
+function InviteMessage({
+  label,
+  title,
+  body,
+}: {
+  label: string;
+  title: string;
+  body: string;
+}) {
+  return (
+    <main className="min-h-screen bg-[var(--background)] px-5 py-8 text-[var(--text-primary)]">
+      <div className="mx-auto max-w-md">
+
+        {/* BRAND */}
+
+        <div className="mt-8">
+          <div className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[var(--accent-soft)] text-lg font-bold text-[var(--accent)]">
+            H
+          </div>
+
+          <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+            Hisab Lah
+          </p>
+        </div>
+
+        {/* MESSAGE */}
+
+        <div className="mt-8 rounded-[18px] border border-[var(--danger)]/25 bg-[var(--danger-soft)] p-5">
+          <p className="text-xs font-medium text-[var(--danger)]">
+            {label}
+          </p>
+
+          <h1 className="mt-2 text-[26px] font-semibold tracking-[-0.035em]">
+            {title}
+          </h1>
+
+          <p className="mt-2 text-sm leading-6 text-[var(--text-muted)]">
+            {body}
+          </p>
+        </div>
+
+        <Link
+          href="/dashboard"
+          className="mt-6 block rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] py-3.5 text-center text-sm font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
+        >
+          Back to dashboard
+        </Link>
+      </div>
+    </main>
+  );
 }
 
 export default async function JoinHousePage({
@@ -27,14 +84,17 @@ export default async function JoinHousePage({
     await createClient();
 
   // The invite lookup only needs the code, so it
-  // runs alongside the auth check.
+  // runs alongside the auth check and the per-IP
+  // limit; a blocked request never renders it.
   const [
     {
       data: { user },
     },
     {
       data: houseRows,
+      error: houseError,
     },
+    rateLimit,
   ] = await Promise.all([
     supabase.auth.getUser(),
 
@@ -44,6 +104,17 @@ export default async function JoinHousePage({
         lookup_code:
           normalizedCode,
       }
+    ),
+
+    getClientIp().then(
+      (ip) =>
+        consumeRateLimit(
+          supabase,
+          "invite",
+          {
+            ip,
+          }
+        )
     ),
   ]);
 
@@ -55,62 +126,62 @@ export default async function JoinHousePage({
     );
   }
 
+  if (
+    !rateLimit.allowed ||
+    houseError?.code ===
+      RATE_LIMITED_PG_CODE
+  ) {
+    return (
+      <InviteMessage
+        label="Slow down"
+        title="Too many attempts"
+        body={
+          rateLimit.message ||
+          houseError?.message ||
+          "Too many invite attempts. Please try again later."
+        }
+      />
+    );
+  }
+
   const house =
     houseRows?.[0] ?? null;
 
   if (!house) {
     return (
-      <main className="min-h-screen bg-[var(--background)] px-5 py-8 text-[var(--text-primary)]">
-        <div className="mx-auto max-w-md">
-
-          {/* BRAND */}
-
-          <div className="mt-8">
-            <div className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[var(--accent-soft)] text-lg font-bold text-[var(--accent)]">
-              H
-            </div>
-
-            <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
-              Hisab Lah
-            </p>
-          </div>
-
-          {/* ERROR */}
-
-          <div className="mt-8 rounded-[18px] border border-[var(--danger)]/25 bg-[var(--danger-soft)] p-5">
-            <p className="text-xs font-medium text-[var(--danger)]">
-              Invite unavailable
-            </p>
-
-            <h1 className="mt-2 text-[26px] font-semibold tracking-[-0.035em]">
-              Invite not found
-            </h1>
-
-            <p className="mt-2 text-sm leading-6 text-[var(--text-muted)]">
-              This house invite code is invalid or no longer available.
-            </p>
-          </div>
-
-          <Link
-            href="/dashboard"
-            className="mt-6 block rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] py-3.5 text-center text-sm font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
-          >
-            Back to dashboard
-          </Link>
-        </div>
-      </main>
+      <InviteMessage
+        label="Invite unavailable"
+        title="Invite not found"
+        body="This house invite code is invalid or no longer available."
+      />
     );
   }
 
   const {
-  data: availableMembers = [],
-} = await supabase.rpc(
-  "get_unclaimed_house_members",
-  {
-    lookup_house_id: house.id,
-    lookup_code: normalizedCode,
+    data: availableMembers = [],
+    error: membersError,
+  } = await supabase.rpc(
+    "get_unclaimed_house_members",
+    {
+      lookup_house_id: house.id,
+      lookup_code: normalizedCode,
+    }
+  );
+
+  if (
+    membersError?.code ===
+    RATE_LIMITED_PG_CODE
+  ) {
+    return (
+      <InviteMessage
+        label="Slow down"
+        title="Too many attempts"
+        body={
+          membersError.message
+        }
+      />
+    );
   }
-);
 
   return (
     <main className="min-h-screen bg-[var(--background)] px-5 py-8 text-[var(--text-primary)]">

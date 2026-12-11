@@ -2,10 +2,8 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { generateInviteCode } from "@/lib/invite-code";
 
-function generateInviteCode() {
-  return Math.random().toString(36).substring(2, 8).toUpperCase();
-}
 
 export async function createHouse(formData: FormData) {
   const supabase = await createClient();
