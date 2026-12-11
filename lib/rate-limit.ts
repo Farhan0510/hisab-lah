@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { headers } from "next/headers";
+import { NextResponse } from "next/server";
 
 /*
  * App-side rate limiting backed by the consume_rate_limit RPC
@@ -172,4 +173,62 @@ export async function consumeRateLimit(
         retryAfterSeconds
       ),
   };
+}
+
+/*
+ * Blocked export downloads: a browser navigation (plain <a href>)
+ * goes back to the export page with a banner; anything else gets
+ * a 429 JSON body.
+ */
+export function exportRateLimitedResponse(
+  request: Request,
+  houseId: string,
+  result: RateLimitResult
+) {
+  const message =
+    result.message ||
+    "Too many exports. Please try again later.";
+
+  if (
+    request.headers.get(
+      "sec-fetch-mode"
+    ) === "navigate"
+  ) {
+    const url = new URL(
+      `/house/${houseId}/export`,
+      request.url
+    );
+
+    // Only the number travels in the URL; the page
+    // builds the message, so no arbitrary text is shown.
+    url.searchParams.set(
+      "rate_limited",
+      String(
+        result.retryAfterSeconds
+      )
+    );
+
+    return NextResponse.redirect(
+      url,
+      303
+    );
+  }
+
+  return NextResponse.json(
+    {
+      error: message,
+    },
+    {
+      status: 429,
+
+      headers: {
+        "Cache-Control":
+          "no-store",
+        "Retry-After":
+          String(
+            result.retryAfterSeconds
+          ),
+      },
+    }
+  );
 }

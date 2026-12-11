@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "../bottom-nav";
+import { rateLimitMessage } from "@/lib/rate-limit";
 
 function DownloadIcon() {
   return (
@@ -82,10 +83,35 @@ const individualExports = [
 
 export default async function ExportPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{
+    rate_limited?: string;
+  }>;
 }) {
   const { id } = await params;
+
+  const {
+    rate_limited: rateLimited,
+  } = await searchParams;
+
+  const rateLimitedSeconds =
+    Number(rateLimited);
+
+  const rateLimitError =
+    rateLimited !== undefined &&
+    Number.isFinite(
+      rateLimitedSeconds
+    )
+      ? rateLimitMessage(
+          "export",
+          Math.max(
+            0,
+            rateLimitedSeconds
+          )
+        )
+      : null;
 
   const supabase =
     await createClient();
@@ -179,6 +205,17 @@ export default async function ExportPage({
             in Excel and Google Sheets.
           </p>
         </header>
+
+        {rateLimitError && (
+          <div
+            role="alert"
+            className="mt-5 rounded-[14px] border border-[var(--danger)]/25 bg-[var(--danger-soft)] px-4 py-3"
+          >
+            <p className="text-sm text-[var(--danger)]">
+              {rateLimitError}
+            </p>
+          </div>
+        )}
 
         {/* EXPORT ALL */}
 

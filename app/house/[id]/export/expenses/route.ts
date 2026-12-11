@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import {
+  consumeRateLimit,
+  exportRateLimitedResponse,
+} from "@/lib/rate-limit";
 
 function escapeCsv(value: unknown) {
   const text = String(value ?? "");
@@ -53,6 +57,24 @@ export async function GET(
       {
         status: 401,
       }
+    );
+  }
+
+  // =========================================
+  // RATE LIMIT
+  // =========================================
+
+  const rateLimit =
+    await consumeRateLimit(
+      supabase,
+      "export"
+    );
+
+  if (!rateLimit.allowed) {
+    return exportRateLimitedResponse(
+      request,
+      houseId,
+      rateLimit
     );
   }
 
