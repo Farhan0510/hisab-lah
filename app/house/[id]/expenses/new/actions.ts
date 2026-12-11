@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 export type ExpenseActionState = {
   error: string | null;
@@ -1291,6 +1292,19 @@ export async function createExpense(
       return {
         error:
           "Receipt image must be smaller than 10 MB.",
+      };
+    }
+
+    const uploadLimit =
+      await consumeRateLimit(
+        supabase,
+        "upload"
+      );
+
+    if (!uploadLimit.allowed) {
+      return {
+        error:
+          uploadLimit.message,
       };
     }
 

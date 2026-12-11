@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 export type PaymentMethodState = {
   error: string | null;
@@ -162,6 +163,19 @@ export async function savePaymentMethod(
     if (qrFile.size > maxSize) {
       return {
         error: "QR image must be smaller than 10 MB.",
+      };
+    }
+
+    const uploadLimit =
+      await consumeRateLimit(
+        supabase,
+        "upload"
+      );
+
+    if (!uploadLimit.allowed) {
+      return {
+        error:
+          uploadLimit.message,
       };
     }
 

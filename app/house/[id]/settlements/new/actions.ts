@@ -9,6 +9,7 @@ import {
   calculateBalances,
   simplifyDebts,
 } from "@/lib/balances";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 export type SettlementActionState = {
   error: string | null;
@@ -493,6 +494,19 @@ export async function createSettlement(
       return {
         error:
           "Payment proof must be under 10 MB.",
+      };
+    }
+
+    const uploadLimit =
+      await consumeRateLimit(
+        supabase,
+        "upload"
+      );
+
+    if (!uploadLimit.allowed) {
+      return {
+        error:
+          uploadLimit.message,
       };
     }
 

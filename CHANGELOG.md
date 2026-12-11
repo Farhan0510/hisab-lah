@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Security: receipt, payment-proof, payment-QR and avatar uploads limited to 60/hour per user (checked only when a file is attached, before the upload).
 - Security: CSV/ZIP export routes limited to 10/hour per user; blocked downloads return to the export page with a banner (429 JSON for non-navigation requests).
 - Security: invite join page and claim are limited to 30 attempts per IP per 15 min with a friendly "Too many attempts" card; new-house invite codes now use `crypto.randomInt` (shared `lib/invite-code.ts`) instead of `Math.random`.
 - Security: receipt OCR limited to 20/hour and 60/day per user plus 500/day globally via `lib/rate-limit.ts` (atomic, counted before the Vision call, fails closed); replaces the non-atomic `receipt_ocr_usage` count check.

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { writeAuditLog } from "@/lib/audit";
 import { generateInviteCode } from "@/lib/invite-code";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 export type ProfileActionState = {
   error: string | null;
@@ -187,6 +188,20 @@ export async function updateAvatar(
 
   const oldAvatarPath =
     profile?.avatar_url || null;
+
+  const uploadLimit =
+    await consumeRateLimit(
+      supabase,
+      "upload"
+    );
+
+  if (!uploadLimit.allowed) {
+    return {
+      error:
+        uploadLimit.message,
+      success: null,
+    };
+  }
 
   const extension =
     avatarFile.name

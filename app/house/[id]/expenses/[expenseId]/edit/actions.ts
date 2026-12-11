@@ -15,6 +15,7 @@ import {
 import {
   writeAuditLog,
 } from "@/lib/audit";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 export type EditExpenseState = {
   error: string | null;
@@ -907,6 +908,19 @@ if (
       return {
         error:
           "Receipt image must be smaller than 10 MB.",
+      };
+    }
+
+    const uploadLimit =
+      await consumeRateLimit(
+        supabase,
+        "upload"
+      );
+
+    if (!uploadLimit.allowed) {
+      return {
+        error:
+          uploadLimit.message,
       };
     }
 
