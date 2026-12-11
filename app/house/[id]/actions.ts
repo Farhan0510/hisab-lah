@@ -4,11 +4,12 @@ import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { writeAuditLog } from "@/lib/audit";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 export async function addMember(
   houseId: string,
   formData: FormData
-) {
+): Promise<{ error: string } | undefined> {
   const supabase = await createClient();
 
   const {
@@ -50,6 +51,24 @@ export async function addMember(
     throw new Error(
       "You are not allowed to add members to this house."
     );
+  }
+
+  // =========================================
+  // RATE LIMIT
+  // =========================================
+
+  const rateLimit =
+    await consumeRateLimit(
+      supabase,
+      "member_add"
+    );
+
+  if (!rateLimit.allowed) {
+    return {
+      error:
+        rateLimit.message ||
+        "Too many roommates added.",
+    };
   }
 
   // =========================================

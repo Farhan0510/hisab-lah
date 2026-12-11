@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Security: house creation (10/hour), adding placeholder roommates (30/hour), expense comments (30/10 min) and password changes (5/hour) are rate limited; the add-roommate form now shows errors returned by the action instead of closing.
 - Security: receipt, payment-proof, payment-QR and avatar uploads limited to 60/hour per user (checked only when a file is attached, before the upload).
 - Security: CSV/ZIP export routes limited to 10/hour per user; blocked downloads return to the export page with a banner (429 JSON for non-navigation requests).
 - Security: invite join page and claim are limited to 30 attempts per IP per 15 min with a friendly "Too many attempts" card; new-house invite codes now use `crypto.randomInt` (shared `lib/invite-code.ts`) instead of `Math.random`.

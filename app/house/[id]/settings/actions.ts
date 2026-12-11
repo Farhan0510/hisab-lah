@@ -450,6 +450,20 @@ export async function updatePassword(
     };
   }
 
+  const rateLimit =
+    await consumeRateLimit(
+      supabase,
+      "password_change"
+    );
+
+  if (!rateLimit.allowed) {
+    return {
+      error:
+        rateLimit.message,
+      success: null,
+    };
+  }
+
   const { error } =
     await supabase.auth.updateUser({
       password,

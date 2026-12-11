@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { generateInviteCode } from "@/lib/invite-code";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 
 export async function createHouse(formData: FormData) {
@@ -20,6 +21,19 @@ export async function createHouse(formData: FormData) {
 
   if (!houseName) {
     redirect("/dashboard?error=Please enter a house name");
+  }
+
+  const rateLimit = await consumeRateLimit(
+    supabase,
+    "house_create"
+  );
+
+  if (!rateLimit.allowed) {
+    redirect(
+      `/dashboard?error=${encodeURIComponent(
+        rateLimit.message || "Too many houses created."
+      )}`
+    );
   }
 
   const inviteCode = generateInviteCode();

@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 export type CommentActionState = {
   error: string | null;
@@ -56,6 +57,19 @@ export async function addExpenseComment(
     return {
       error:
         "You are not a member of this house.",
+    };
+  }
+
+  const rateLimit =
+    await consumeRateLimit(
+      supabase,
+      "comment"
+    );
+
+  if (!rateLimit.allowed) {
+    return {
+      error:
+        rateLimit.message,
     };
   }
 

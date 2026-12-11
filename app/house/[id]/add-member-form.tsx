@@ -11,13 +11,17 @@ export default function AddMemberForm({
   const [showForm, setShowForm] =
     useState(false);
 
+  const [error, setError] =
+    useState<string | null>(null);
+
   if (!showForm) {
     return (
       <button
         type="button"
-        onClick={() =>
-          setShowForm(true)
-        }
+        onClick={() => {
+          setError(null);
+          setShowForm(true);
+        }}
         className="text-sm font-medium text-[var(--accent)] transition hover:text-[var(--accent-strong)]"
       >
         + Add
@@ -37,9 +41,18 @@ export default function AddMemberForm({
         action={async (
           formData
         ) => {
-          await addMemberAction(
-            formData
-          );
+          const result =
+            await addMemberAction(
+              formData
+            );
+
+          if (result?.error) {
+            setError(
+              result.error
+            );
+
+            return;
+          }
 
           setShowForm(
             false
@@ -62,6 +75,17 @@ export default function AddMemberForm({
             className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
           />
         </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-[12px] bg-[var(--danger-soft)] px-3 py-2.5"
+          >
+            <p className="text-xs text-[var(--danger)]">
+              {error}
+            </p>
+          </div>
+        )}
 
         <p className="text-xs leading-5 text-[var(--text-muted)]">
           This creates an unclaimed roommate profile. They can link it to their account later using the house invite.
