@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Security: receipt OCR limited to 20/hour and 60/day per user plus 500/day globally via `lib/rate-limit.ts` (atomic, counted before the Vision call, fails closed); replaces the non-atomic `receipt_ocr_usage` count check.
 - Security: Postgres rate limiter (`20261211_rate_limits.sql`: `rate_limit_rules`, `rate_limits`, `consume_rate_limit` RPC); invite RPCs block users after 10 failed code lookups/claims per 15 min (PT429), and an invalid claim returns NULL instead of raising.
 - Security: per-request nonce Content-Security-Policy (proxy.ts, `lib/csp.ts`; all pages now render dynamically) plus X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, HSTS and COOP headers in `next.config.ts`.
 - Security: upgraded `next` and `eslint-config-next` 16.3.1 → 16.5.1 (RCE, SSRF, cache-poisoning advisories) and applied `npm audit fix` to transitive deps (grpc-js, sharp, zod, brace-expansion, cross-spawn, …); `npm audit` reports 0 vulnerabilities.

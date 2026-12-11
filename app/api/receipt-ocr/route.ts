@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import vision from "@google-cloud/vision";
 
 import { createClient } from "@/lib/supabase/server";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -360,76 +361,44 @@ export async function POST(
 
 
     /* =========================================
-   RATE LIMIT
-========================================= */
+       RATE LIMIT
+       Counted before the Vision call: failed
+       scans cost money too. Fails closed.
+    ========================================= */
 
-const RATE_LIMIT =
-  20;
+    const rateLimit =
+      await consumeRateLimit(
+        supabase,
+        "ocr",
+        {
+          failClosed: true,
+        }
+      );
 
-const oneHourAgo =
-  new Date(
-    Date.now() -
-      60 * 60 * 1000
-  ).toISOString();
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            rateLimit.message,
+        },
+        {
+          status:
+            rateLimit.unavailable
+              ? 503
+              : 429,
 
-const {
-  count: recentScanCount,
-  error: usageCountError,
-} = await supabase
-  .from("receipt_ocr_usage")
-  .select("*", {
-    count: "exact",
-    head: true,
-  })
-  .eq("user_id", user.id)
-  .gte(
-    "created_at",
-    oneHourAgo
-  );
-
-if (usageCountError) {
-  console.error(
-    "OCR usage check failed:",
-    usageCountError
-  );
-
-  return NextResponse.json(
-    {
-      ok: false,
-      error:
-        "Receipt scanning is temporarily unavailable. Please try again.",
-    },
-    {
-      status: 503,
-      headers: {
-        "Cache-Control":
-          "no-store",
-      },
+          headers: {
+            "Cache-Control":
+              "no-store",
+            "Retry-After":
+              String(
+                rateLimit.retryAfterSeconds
+              ),
+          },
+        }
+      );
     }
-  );
-}
-
-if (
-  (recentScanCount ?? 0) >=
-  RATE_LIMIT
-) {
-  return NextResponse.json(
-    {
-      ok: false,
-      error:
-        "Too many receipt scans. Please try again later.",
-    },
-    {
-      status: 429,
-      headers: {
-        "Cache-Control":
-          "no-store",
-        "Retry-After":
-          "3600",
-      },
-    }
-  );
-}
 
     /* =========================================
        CONTENT TYPE
