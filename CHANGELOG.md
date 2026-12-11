@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Security: Postgres rate limiter (`20261211_rate_limits.sql`: `rate_limit_rules`, `rate_limits`, `consume_rate_limit` RPC); invite RPCs block users after 10 failed code lookups/claims per 15 min (PT429), and an invalid claim returns NULL instead of raising.
 - Security: per-request nonce Content-Security-Policy (proxy.ts, `lib/csp.ts`; all pages now render dynamically) plus X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, HSTS and COOP headers in `next.config.ts`.
 - Security: upgraded `next` and `eslint-config-next` 16.3.1 → 16.5.1 (RCE, SSRF, cache-poisoning advisories) and applied `npm audit fix` to transitive deps (grpc-js, sharp, zod, brace-expansion, cross-spawn, …); `npm audit` reports 0 vulnerabilities.
 - Security: house owners can only insert their own owner row or placeholder members, not arbitrary user_ids (`20261211_house_members_insert_scope.sql`).
