@@ -1,4 +1,8 @@
 import Link from "next/link";
+import {
+  currencySymbol,
+  formatMoney,
+} from "@/lib/currency";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -9,9 +13,6 @@ import {
 } from "./actions";
 import GroceryMemberSelector from "../grocery-member-selector";
 
-function money(amount: number) {
-  return `RM ${Number(amount).toFixed(2)}`;
-}
 
 function formatDate(date: string) {
   return new Intl.DateTimeFormat(
@@ -100,7 +101,7 @@ export default async function GroceryRunPage({
 
     supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", id)
       .single(),
 
@@ -183,6 +184,9 @@ export default async function GroceryRunPage({
   if (!house) {
     redirect("/dashboard");
   }
+
+  const money = (amount: number) =>
+    formatMoney(amount, house.base_currency);
 
   const houseMembers =
     membersData ?? [];
@@ -673,7 +677,7 @@ export default async function GroceryRunPage({
                     htmlFor="amount"
                     className="text-xs font-medium text-[var(--text-muted)]"
                   >
-                    Line total (RM)
+                    Line total ({currencySymbol(house.base_currency)})
                   </label>
 
                   <input

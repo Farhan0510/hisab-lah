@@ -1,6 +1,8 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { formatMoney } from "@/lib/currency";
+import { getHouseCurrency } from "@/lib/house-currency";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
@@ -534,6 +536,7 @@ export async function createRecurringBill(
   // AUDIT LOG
   // =========================================
 
+  const currency = await getHouseCurrency(supabase, houseId);
   await writeAuditLog({
     supabase,
     houseId,
@@ -541,9 +544,7 @@ export async function createRecurringBill(
     action: "create",
     entityType: "recurring_bill",
     entityId: recurringBill.id,
-    description: `Created recurring bill "${title}" for RM ${amount.toFixed(
-      2
-    )}.`,
+    description: `Created recurring bill "${title}" for ${formatMoney(amount, currency)}.`,
     metadata: {
       title,
       category,

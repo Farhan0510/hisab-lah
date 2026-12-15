@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatMoney } from "@/lib/currency";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import DeleteExpenseButton from "../delete-expense-button";
@@ -10,9 +11,6 @@ import {
 } from "./comment-actions";
 
 
-function money(value: number) {
-  return `RM ${value.toFixed(2)}`;
-}
 
 function formatDate(date: string) {
   return new Intl.DateTimeFormat("en-MY", {
@@ -152,7 +150,7 @@ export default async function ExpenseDetailPage({
     supabase
       .from("houses")
       .select(
-        "id, name, created_by"
+        "id, name, created_by, base_currency"
       )
       .eq("id", id)
       .single(),
@@ -233,6 +231,9 @@ export default async function ExpenseDetailPage({
   if (!house) {
     redirect("/dashboard");
   }
+
+  const money = (amount: number) =>
+    formatMoney(amount, house.base_currency);
 
   // =========================================
   // EXPENSE + SPLITS

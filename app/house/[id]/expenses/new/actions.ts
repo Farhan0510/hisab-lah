@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { formatMoney } from "@/lib/currency";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
@@ -224,7 +225,7 @@ export async function createExpense(
   ) {
     return {
       error:
-        "Receipt adjustment must be between -RM1.00 and RM1.00.",
+        "Receipt adjustment must be between -1.00 and 1.00.",
     };
   }
 
@@ -356,7 +357,7 @@ export async function createExpense(
     error: houseError,
   } = await supabase
     .from("houses")
-    .select("id")
+    .select("id, base_currency")
     .eq("id", houseId)
     .single();
 
@@ -369,6 +370,8 @@ export async function createExpense(
         "House could not be found.",
     };
   }
+
+  const currency = house.base_currency;
 
   // ========================================
   // VERIFY CURRENT USER MEMBERSHIP
@@ -735,20 +738,11 @@ export async function createExpense(
       totalCents
     ) {
       return {
-        error: `Items total RM ${(
-          itemGrandTotalCents /
-          100
-        ).toFixed(
-          2
-        )} plus adjustment ${(
+        error: `Items total ${formatMoney(itemGrandTotalCents / 100, currency)} plus adjustment ${(
           adjustmentCents / 100
         ).toFixed(
           2
-        )} does not equal expense total RM ${(
-          totalCents / 100
-        ).toFixed(
-          2
-        )}.`,
+        )} does not equal expense total ${formatMoney(totalCents / 100, currency)}.`,
       };
     }
 
@@ -929,13 +923,7 @@ export async function createExpense(
       totalCents
     ) {
       return {
-        error: `Exact split currently totals RM ${(
-          assignedCents / 100
-        ).toFixed(
-          2
-        )}. It must equal RM ${(
-          totalCents / 100
-        ).toFixed(2)}.`,
+        error: `Exact split currently totals ${formatMoney(assignedCents / 100, currency)}. It must equal ${formatMoney(totalCents / 100, currency)}.`,
       };
     }
   }
@@ -1661,9 +1649,7 @@ export async function createExpense(
     action: "create",
     entityType: "expense",
     entityId: expense.id,
-    description: `Created expense "${title}" for RM ${(
-      totalCents / 100
-    ).toFixed(2)}.`,
+    description: `Created expense "${title}" for ${formatMoney(totalCents / 100, currency)}.`,
     metadata: {
       title,
       category,

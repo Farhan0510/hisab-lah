@@ -43,7 +43,7 @@ export default async function EditExpensePage({
     supabase
       .from("houses")
       .select(
-        "id, name, created_by"
+        "id, name, created_by, base_currency"
       )
       .eq("id", id)
       .single(),
@@ -284,6 +284,7 @@ export default async function EditExpensePage({
         </header>
 
         <EditExpenseForm
+          currency={house.base_currency}
           houseId={id}
           expense={expense}
           members={members}

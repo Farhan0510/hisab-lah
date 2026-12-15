@@ -50,7 +50,7 @@ export default async function NewSettlementPage({
 
     supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", id)
       .single(),
 
@@ -300,6 +300,7 @@ export default async function NewSettlementPage({
         {/* FORM */}
 
         <SettlementForm
+          currency={house.base_currency}
           houseId={id}
           members={members}
           defaultFromMember={

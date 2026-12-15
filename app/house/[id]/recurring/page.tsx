@@ -1,11 +1,9 @@
 import Link from "next/link";
+import { formatMoney } from "@/lib/currency";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "../bottom-nav";
 
-function money(amount: number) {
-  return `RM ${Number(amount).toFixed(2)}`;
-}
 
 function frequencyLabel(value: string) {
   if (value === "weekly") return "Weekly";
@@ -73,7 +71,7 @@ export default async function RecurringBillsPage({
     supabase
       .from("houses")
       .select(
-        "id, name, created_by"
+        "id, name, created_by, base_currency"
       )
       .eq("id", id)
       .single(),
@@ -139,6 +137,9 @@ export default async function RecurringBillsPage({
   if (!house) {
     redirect("/dashboard");
   }
+
+  const money = (amount: number) =>
+    formatMoney(amount, house.base_currency);
 
   // =========================================
   // MEMBERS

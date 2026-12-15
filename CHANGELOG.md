@@ -30,6 +30,7 @@
 - CHANGELOG.md.
 
 ### Changed
+- Every on-screen amount, form label, validation message and audit entry now uses the house base currency via `formatMoney` instead of a hardcoded "RM" (no behaviour change for MYR houses; amounts of 1,000 and up now show thousands separators, e.g. RM 1,234.56). CSV/ZIP export headers follow in a later step.
 - Rate-limit messages read "Too many receipt scans. Try again in N min."; blocked OCR requests are logged server-side.
 - Receipt OCR client/parser and image preparation are imported only when a receipt is picked in the new-expense form.
 - Google sign-in loads supabase-js on demand (warmed on hover/focus): /login and /signup first-load JS 200 KB → 136 KB gz.
@@ -45,3 +46,6 @@
 
 ### Removed
 - Unused Next.js starter SVGs from `public/`.
+
+## Planned
+- Payment methods for BDT/INR houses: add bKash and UPI providers (the `member_payment_methods.provider` check currently allows only duitnow, maybank, tng, other) and their labels on the pay page.

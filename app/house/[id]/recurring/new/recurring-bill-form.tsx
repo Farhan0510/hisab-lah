@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import {
+  currencySymbol,
+  formatMoney,
+} from "@/lib/currency";
+import {
   useActionState,
   useMemo,
   useState,
@@ -35,10 +39,12 @@ const initialState: RecurringBillActionState = {
 };
 
 export default function RecurringBillForm({
+  currency,
   houseId,
   members,
   customCategories,
 }: {
+  currency: string;
   houseId: string;
   members: Member[];
   customCategories: CustomCategory[];
@@ -228,7 +234,7 @@ export default function RecurringBillForm({
 
             <div className="flex overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--background)] transition focus-within:border-[var(--accent)]">
               <span className="flex items-center border-r border-[var(--border)] px-4 text-sm text-[var(--text-muted)]">
-                RM
+                {currencySymbol(currency)}
               </span>
 
               <input
@@ -519,7 +525,7 @@ export default function RecurringBillForm({
             ],
             [
               "exact",
-              "Exact RM",
+              `Exact ${currencySymbol(currency)}`,
             ],
             [
               "percentage",
@@ -587,13 +593,10 @@ export default function RecurringBillForm({
               numericAmount >
                 0 && (
                 <p className="shrink-0 text-sm font-semibold">
-                  RM{" "}
-                  {(
+                  {formatMoney((
                     numericAmount /
                     selectedMembers.length
-                  ).toFixed(
-                    2
-                  )}
+                  ), currency)}
                 </p>
               )}
           </div>
@@ -628,12 +631,13 @@ export default function RecurringBillForm({
                     value
                   )
                 }
-                prefix="RM"
+                prefix={currencySymbol(currency)}
               />
             )
           )}
 
           <SplitSummary
+              currency={currency}
             label="Assigned"
             current={
               exactTotal
@@ -681,6 +685,7 @@ export default function RecurringBillForm({
           )}
 
           <SplitSummary
+              currency={currency}
             label="Total percentage"
             current={
               percentageTotal
@@ -846,11 +851,13 @@ function SplitInputRow({
 }
 
 function SplitSummary({
+  currency,
   label,
   current,
   target,
   type,
 }: {
+  currency: string;
   label: string;
   current: number;
   target: number;
@@ -891,9 +898,7 @@ function SplitSummary({
         >
           {type ===
           "money"
-            ? `RM ${current.toFixed(
-                2
-              )}`
+            ? `${formatMoney(current, currency)}`
             : `${current.toFixed(
                 2
               )}%`}
@@ -905,9 +910,7 @@ function SplitSummary({
           <p className="mt-2 text-xs text-[var(--warning)]">
             {type ===
             "money"
-              ? `Must equal RM ${target.toFixed(
-                  2
-                )}`
+              ? `Must equal ${formatMoney(target, currency)}`
               : "Must equal 100%"}
           </p>
         )}

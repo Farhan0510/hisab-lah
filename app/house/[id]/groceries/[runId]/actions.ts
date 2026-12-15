@@ -608,7 +608,7 @@ export async function finishGroceryRun(
     fail(
       houseId,
       runId,
-      "The grocery run total must be greater than RM 0.00."
+      "The grocery run total must be greater than zero."
     );
   }
 

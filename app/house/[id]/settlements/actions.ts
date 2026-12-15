@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { formatMoney } from "@/lib/currency";
 import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
 
@@ -38,7 +39,8 @@ export async function deleteSettlement(
     .select(
       `
       id,
-      created_by
+      created_by,
+      base_currency
       `
     )
     .eq("id", houseId)
@@ -53,6 +55,8 @@ export async function deleteSettlement(
         "House not found.",
     };
   }
+
+  const currency = house.base_currency;
 
   // =========================================
   // PAYMENT
@@ -160,9 +164,7 @@ export async function deleteSettlement(
       settlementId,
 
     description:
-      `Deleted a payment of RM ${Number(
-        settlement.amount
-      ).toFixed(2)}.`,
+      `Deleted a payment of ${formatMoney(Number(settlement.amount), currency)}.`,
 
     metadata: {
       fromMember:

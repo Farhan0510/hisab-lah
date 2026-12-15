@@ -44,7 +44,7 @@ export default async function EditRecurringBillPage({
     supabase
       .from("houses")
       .select(
-        "id, name, created_by"
+        "id, name, created_by, base_currency"
       )
       .eq("id", id)
       .single(),
@@ -240,6 +240,7 @@ export default async function EditRecurringBillPage({
         {/* FORM */}
 
         <RecurringBillEditForm
+          currency={house.base_currency}
           houseId={id}
           billId={billId}
           members={members}

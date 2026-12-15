@@ -36,7 +36,7 @@ export default async function NewRecurringBillPage({
 
     supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", id)
       .single(),
 
@@ -141,6 +141,7 @@ export default async function NewRecurringBillPage({
         {/* FORM */}
 
         <RecurringBillForm
+          currency={house.base_currency}
           houseId={id}
           members={members}
           customCategories={

@@ -1,6 +1,8 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { formatMoney } from "@/lib/currency";
+import { getHouseCurrency } from "@/lib/house-currency";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
@@ -969,6 +971,7 @@ export async function deleteRecurringBill(
   // AUDIT LOG
   // =========================================
 
+  const currency = await getHouseCurrency(supabase, houseId);
   await writeAuditLog({
     supabase,
     houseId,
@@ -978,9 +981,7 @@ export async function deleteRecurringBill(
     entityId: billId,
     description: `Deleted recurring bill "${billToDelete?.title || "Unknown"
       }"${billToDelete
-        ? ` for RM ${Number(
-          billToDelete.amount
-        ).toFixed(2)}`
+        ? ` for ${formatMoney(Number(billToDelete.amount), currency)}`
         : ""
       }.`,
     metadata: billToDelete

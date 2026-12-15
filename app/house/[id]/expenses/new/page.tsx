@@ -47,7 +47,7 @@ export default async function NewExpensePage({
 
     supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", id)
       .single(),
 
@@ -701,6 +701,7 @@ export default async function NewExpensePage({
         )}
 
         <ExpenseForm
+          currency={house.base_currency}
   key={
     query.duplicate
       ? `duplicate-${query.duplicate}`

@@ -3,6 +3,7 @@
 import {
   createClient,
 } from "@/lib/supabase/server";
+import { formatMoney } from "@/lib/currency";
 
 import {
   revalidatePath,
@@ -140,7 +141,7 @@ if (
 ) {
   return {
     error:
-      "Receipt adjustment must be between -RM1.00 and RM1.00.",
+      "Receipt adjustment must be between -1.00 and 1.00.",
   };
 }
 
@@ -273,7 +274,7 @@ if (
     await supabase
       .from("houses")
       .select(
-        "id, created_by"
+        "id, created_by, base_currency"
       )
       .eq(
         "id",
@@ -290,6 +291,8 @@ if (
         "House not found.",
     };
   }
+
+  const currency = house.base_currency;
 
   // =========================================
   // EXISTING EXPENSE
@@ -649,22 +652,12 @@ if (
     ) {
       return {
         error:
-          `Items total RM ${(
-            itemGrandTotalCents /
-            100
-          ).toFixed(
-            2
-          )} plus adjustment ${(
+          `Items total ${formatMoney(itemGrandTotalCents / 100, currency)} plus adjustment ${(
             adjustmentCents /
             100
           ).toFixed(
             2
-          )} does not equal expense total RM ${(
-            totalCents /
-            100
-          ).toFixed(
-            2
-          )}.`,
+          )} does not equal expense total ${formatMoney(totalCents / 100, currency)}.`,
       };
     }
 
@@ -818,17 +811,7 @@ if (
     ) {
       return {
         error:
-          `Split currently totals RM ${(
-            assignedCents /
-            100
-          ).toFixed(
-            2
-          )}. It must equal RM ${(
-            totalCents /
-            100
-          ).toFixed(
-            2
-          )}.`,
+          `Split currently totals ${formatMoney(assignedCents / 100, currency)}. It must equal ${formatMoney(totalCents / 100, currency)}.`,
       };
     }
   }
@@ -1163,16 +1146,7 @@ if (
       expenseId,
 
     description:
-      `Updated expense "${title}" from RM ${Number(
-        existingExpense.amount
-      ).toFixed(
-        2
-      )} to RM ${(
-        totalCents /
-        100
-      ).toFixed(
-        2
-      )}.`,
+      `Updated expense "${title}" from ${formatMoney(Number(existingExpense.amount), currency)} to ${formatMoney(totalCents / 100, currency)}.`,
 
     metadata: {
       before: {

@@ -1,6 +1,8 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { formatMoney } from "@/lib/currency";
+import { getHouseCurrency } from "@/lib/house-currency";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { writeAuditLog } from "@/lib/audit";
@@ -181,6 +183,7 @@ export async function confirmSettlement(
   // AUDIT LOG
   // =========================================
 
+  const currency = await getHouseCurrency(supabase, houseId);
   await writeAuditLog({
     supabase,
     houseId,
@@ -197,9 +200,7 @@ export async function confirmSettlement(
       settlement.id,
 
     description:
-      `Confirmed a payment of RM ${Number(
-        settlement.amount
-      ).toFixed(2)}.`,
+      `Confirmed a payment of ${formatMoney(Number(settlement.amount), currency)}.`,
 
     metadata: {
       previousStatus:
@@ -325,6 +326,7 @@ export async function rejectSettlement(
   // AUDIT LOG
   // =========================================
 
+  const currency = await getHouseCurrency(supabase, houseId);
   await writeAuditLog({
     supabase,
     houseId,
@@ -341,9 +343,7 @@ export async function rejectSettlement(
       settlement.id,
 
     description:
-      `Rejected a payment of RM ${Number(
-        settlement.amount
-      ).toFixed(2)}.`,
+      `Rejected a payment of ${formatMoney(Number(settlement.amount), currency)}.`,
 
     metadata: {
       previousStatus:
