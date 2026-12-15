@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { getHouseCurrency } from "@/lib/house-currency";
+import { parseBillCurrency } from "@/lib/expense-currency";
 import { createClient } from "@/lib/supabase/server";
 
 function cleanTitle(value: FormDataEntryValue | null) {
@@ -72,6 +74,25 @@ export async function createGroceryRun(
   const shoppingDate = cleanDate(
     formData.get("shoppingDate")
   );
+
+  const houseCurrency =
+    await getHouseCurrency(
+      supabase,
+      houseId
+    );
+
+  const currencyInput =
+    parseBillCurrency(
+      formData,
+      houseCurrency
+    );
+
+  if (!currencyInput.ok) {
+    fail(
+      houseId,
+      currencyInput.error
+    );
+  }
 
   const requestedMemberIds =
     formData
@@ -228,6 +249,8 @@ if (rawImportedItems) {
       title,
       shopping_date:
         shoppingDate,
+      currency:
+        currencyInput.currency,
       status: "draft",
       created_by: user.id,
     })

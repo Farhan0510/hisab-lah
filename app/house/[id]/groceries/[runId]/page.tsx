@@ -12,6 +12,7 @@ import {
   deleteGroceryRun,
 } from "./actions";
 import GroceryMemberSelector from "../grocery-member-selector";
+import FinishRateField from "./finish-rate-field";
 
 
 function formatDate(date: string) {
@@ -128,7 +129,8 @@ export default async function GroceryRunPage({
         status,
         expense_id,
         created_by,
-        created_at
+        created_at,
+        currency
         `
       )
       .eq("id", runId)
@@ -185,8 +187,14 @@ export default async function GroceryRunPage({
     redirect("/dashboard");
   }
 
+  // Items are priced in the run's currency, which can differ
+  // from the house currency.
   const money = (amount: number) =>
-    formatMoney(amount, house.base_currency);
+    formatMoney(
+      amount,
+      run?.currency ||
+        house.base_currency
+    );
 
   const houseMembers =
     membersData ?? [];
@@ -677,7 +685,7 @@ export default async function GroceryRunPage({
                     htmlFor="amount"
                     className="text-xs font-medium text-[var(--text-muted)]"
                   >
-                    Line total ({currencySymbol(house.base_currency)})
+                    Line total ({currencySymbol(run.currency || house.base_currency)})
                   </label>
 
                   <input
@@ -786,6 +794,18 @@ export default async function GroceryRunPage({
                     )
                   )}
                 </select>
+
+                {(run.currency ||
+                  house.base_currency) !==
+                  house.base_currency && (
+                  <FinishRateField
+                    baseCurrency={
+                      house.base_currency
+                    }
+                    runCurrency={run.currency}
+                    total={total}
+                  />
+                )}
 
                 <div className="mt-4 rounded-[14px] bg-[var(--surface-raised)] px-3.5 py-3">
                   <div className="flex items-center justify-between gap-3">

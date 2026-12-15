@@ -20,6 +20,7 @@ type GroceryRun = {
   status: "draft" | "completed";
   expense_id: string | null;
   created_at: string;
+  currency: string;
 };
 
 type GroceryItem = {
@@ -97,6 +98,7 @@ export default async function GroceriesPage({
         status,
         expense_id,
         created_at,
+        currency,
         grocery_items (
           id,
           grocery_run_id,
@@ -484,7 +486,11 @@ export default async function GroceriesPage({
                               "tabular-nums",
                           }}
                         >
-                          {money(stats.total)}
+                          {formatMoney(
+                            stats.total,
+                            run.currency ||
+                              house.base_currency
+                          )}
                         </p>
 
                         <span className="mt-1 block text-[var(--accent)]">

@@ -44,6 +44,7 @@ export default function CurrencyRateField({
   currencyFieldName = "currency",
   rateFieldName = "fxRate",
   label = "Currency",
+  lockCurrency = false,
 }: {
   baseCurrency: string;
   currency: string;
@@ -59,6 +60,8 @@ export default function CurrencyRateField({
   currencyFieldName?: string;
   rateFieldName?: string;
   label?: string;
+  // Currency is fixed (e.g. a grocery run): no picker, only the rate.
+  lockCurrency?: boolean;
 }) {
   const foreign =
     currency !== baseCurrency;
@@ -185,6 +188,13 @@ export default function CurrencyRateField({
 
   return (
     <div className="space-y-3">
+      {lockCurrency ? (
+        <input
+          type="hidden"
+          name={currencyFieldName}
+          value={currency}
+        />
+      ) : (
       <div>
         <label
           htmlFor={currencyFieldName}
@@ -217,6 +227,7 @@ export default function CurrencyRateField({
           ))}
         </select>
       </div>
+      )}
 
       {foreign && (
         <div className="rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] p-3">

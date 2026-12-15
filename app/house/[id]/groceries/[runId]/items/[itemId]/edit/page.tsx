@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { currencySymbol } from "@/lib/currency";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import GroceryMemberSelector from "../../../../grocery-member-selector";
@@ -76,7 +77,8 @@ export default async function EditGroceryItemPage({
         `
         id,
         title,
-        status
+        status,
+        currency
         `
       )
       .eq("id", runId)
@@ -276,7 +278,7 @@ export default async function EditGroceryItemPage({
                   htmlFor="amount"
                   className="text-xs font-medium text-[var(--text-muted)]"
                 >
-                  Line total (RM)
+                  Line total ({currencySymbol(run.currency)})
                 </label>
 
                 <input
