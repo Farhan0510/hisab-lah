@@ -336,3 +336,207 @@ export function simplifyDebts(
 
   return debts;
 }
+// =========================================
+// DIRECT (PAIRWISE) DEBTS
+//
+// X owes Y = X's split shares on expenses Y
+// paid, minus Y's shares on expenses X paid,
+// minus settlements X -> Y, plus settlements
+// Y -> X. Only the net direction of each pair
+// is returned. A settlement only affects its
+// own pair.
+//
+// Callers pass confirmed settlements only.
+// Per-person totals must still come from
+// calculateBalances; this is for the pair list.
+// =========================================
+
+function toCents(
+  value: number | string
+) {
+  return Math.round(
+    Number(value) * 100
+  );
+}
+
+export function calculateDirectDebts(
+  expenses: Expense[],
+  splits: ExpenseSplit[],
+  settlements: Settlement[]
+): Debt[] {
+  const payerByExpense =
+    new Map<string, string>();
+
+  for (const expense of expenses) {
+    payerByExpense.set(
+      expense.id,
+      expense.paid_by
+    );
+  }
+
+  // owe.get(x).get(y) = cents x owes y (gross)
+  const owe = new Map<
+    string,
+    Map<string, number>
+  >();
+
+  function add(
+    debtor: string,
+    creditor: string,
+    cents: number
+  ) {
+    let row = owe.get(debtor);
+
+    if (!row) {
+      row = new Map();
+      owe.set(debtor, row);
+    }
+
+    row.set(
+      creditor,
+      (row.get(creditor) ?? 0) +
+        cents
+    );
+  }
+
+  for (const split of splits) {
+    const payer =
+      payerByExpense.get(
+        split.expense_id
+      );
+
+    if (
+      !payer ||
+      payer === split.member_id
+    ) {
+      continue;
+    }
+
+    add(
+      split.member_id,
+      payer,
+      toCents(split.amount_owed)
+    );
+  }
+
+  for (const settlement of settlements) {
+    add(
+      settlement.from_member,
+      settlement.to_member,
+      -toCents(settlement.amount)
+    );
+  }
+
+  const memberIds = new Set<string>();
+
+  for (const [debtor, row] of owe) {
+    memberIds.add(debtor);
+
+    for (const creditor of row.keys()) {
+      memberIds.add(creditor);
+    }
+  }
+
+  const ids = [...memberIds].sort();
+
+  const debts: Debt[] = [];
+
+  for (let i = 0; i < ids.length; i++) {
+    for (
+      let j = i + 1;
+      j < ids.length;
+      j++
+    ) {
+      const net =
+        (owe.get(ids[i])?.get(ids[j]) ??
+          0) -
+        (owe.get(ids[j])?.get(ids[i]) ??
+          0);
+
+      if (net > 0) {
+        debts.push({
+          fromMemberId: ids[i],
+          toMemberId: ids[j],
+          amount: net / 100,
+        });
+      } else if (net < 0) {
+        debts.push({
+          fromMemberId: ids[j],
+          toMemberId: ids[i],
+          amount: -net / 100,
+        });
+      }
+    }
+  }
+
+  return debts.sort(
+    (a, b) => b.amount - a.amount
+  );
+}
+
+// Pair debts for one expense group. Like
+// calculateGroupBalances, settlements are
+// intentionally not applied.
+export function calculateGroupDirectDebts(
+  expenses: Expense[],
+  splits: ExpenseSplit[],
+  balanceGroup: BalanceGroup
+): Debt[] {
+  const groupExpenses =
+    expenses.filter(
+      (expense) =>
+        expense.balance_group ===
+        balanceGroup
+    );
+
+  const ids = new Set(
+    groupExpenses.map(
+      (expense) => expense.id
+    )
+  );
+
+  return calculateDirectDebts(
+    groupExpenses,
+    splits.filter((split) =>
+      ids.has(split.expense_id)
+    ),
+    []
+  );
+}
+
+// =========================================
+// ONE ENTRY POINT
+//
+// balances: always calculateBalances (same in
+// both modes). debts: direct pairs by default,
+// or the simplified list when simplify is true.
+// =========================================
+
+export function computeDebts(
+  members: Member[],
+  expenses: Expense[],
+  splits: ExpenseSplit[],
+  confirmedSettlements: Settlement[],
+  simplify: boolean
+) {
+  const balances =
+    calculateBalances(
+      members,
+      expenses,
+      splits,
+      confirmedSettlements
+    );
+
+  const debts = simplify
+    ? simplifyDebts(balances)
+    : calculateDirectDebts(
+        expenses,
+        splits,
+        confirmedSettlements
+      );
+
+  return {
+    balances,
+    debts,
+  };
+}
