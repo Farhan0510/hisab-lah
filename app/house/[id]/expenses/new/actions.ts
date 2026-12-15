@@ -6,6 +6,10 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
 import { consumeRateLimit } from "@/lib/rate-limit";
+import {
+  convertExpenseToBase,
+  parseExpenseCurrency,
+} from "@/lib/expense-currency";
 
 export type ExpenseActionState = {
   error: string | null;
@@ -371,7 +375,29 @@ export async function createExpense(
     };
   }
 
-  const currency = house.base_currency;
+  const baseCurrency = house.base_currency;
+
+  const currencyInput =
+    parseExpenseCurrency(
+      formData,
+      baseCurrency
+    );
+
+  if (!currencyInput.ok) {
+    return {
+      error: currencyInput.error,
+    };
+  }
+
+  // Entered currency: all validation messages use it.
+  const currency =
+    currencyInput.currency;
+
+  const fxRate =
+    currencyInput.fxRate;
+
+  const isForeign =
+    currency !== baseCurrency;
 
   // ========================================
   // VERIFY CURRENT USER MEMBERSHIP
@@ -1337,6 +1363,47 @@ export async function createExpense(
   }
 
   // ========================================
+  // CONVERT TO HOUSE CURRENCY
+  //
+  // Everything above was validated in the
+  // entered currency. Splits, items and the
+  // expense amount are stored in base currency
+  // and the original values kept alongside.
+  // ========================================
+
+  const converted =
+    convertExpenseToBase({
+      foreign: isForeign,
+      fxRate,
+      totalCents,
+      adjustmentCents,
+      memberIds: participantIds,
+      splitCents,
+      items: isItemized
+        ? preparedItems.map(
+          (item) => ({
+            totalCents:
+              item.totalCents,
+            splitCents:
+              item.splitCents,
+          })
+        )
+        : [],
+    });
+
+  if (!converted.ok) {
+    return {
+      error: converted.error,
+    };
+  }
+
+  const baseTotalCents =
+    converted.baseTotalCents;
+
+  const baseSplitCents =
+    converted.baseSplitCents;
+
+  // ========================================
   // CREATE EXPENSE
   // ========================================
 
@@ -1358,7 +1425,16 @@ export async function createExpense(
         balanceGroup,
 
       amount:
+        baseTotalCents / 100,
+
+      original_currency:
+        currency,
+
+      original_amount:
         totalCents / 100,
+
+      fx_rate:
+        fxRate,
 
       paid_by:
         paidBy,
@@ -1436,6 +1512,12 @@ export async function createExpense(
             item.quantity,
 
           total_amount:
+            converted
+              .baseItems[index]
+              .totalCents /
+            100,
+
+          original_total_amount:
             item.totalCents /
             100,
 
@@ -1532,9 +1614,11 @@ export async function createExpense(
               memberId,
 
             amount_owed:
-              item.splitCents[
-              memberId
-              ] / 100,
+              (converted
+                .baseItems[index]
+                .splitCents[
+                memberId
+              ] ?? 0) / 100,
           });
         }
       }
@@ -1591,7 +1675,7 @@ export async function createExpense(
           memberId,
 
         amount_owed:
-          splitCents[
+          baseSplitCents[
           memberId
           ] / 100,
       })
@@ -1649,12 +1733,19 @@ export async function createExpense(
     action: "create",
     entityType: "expense",
     entityId: expense.id,
-    description: `Created expense "${title}" for ${formatMoney(totalCents / 100, currency)}.`,
+    description: `Created expense "${title}" for ${formatMoney(totalCents / 100, currency)}${
+      isForeign
+        ? ` (${formatMoney(baseTotalCents / 100, baseCurrency)} at rate ${fxRate})`
+        : ""
+    }.`,
     metadata: {
       title,
       category,
       balanceGroup,
-      amount: totalCents / 100,
+      amount: baseTotalCents / 100,
+      originalCurrency: currency,
+      originalAmount: totalCents / 100,
+      fxRate,
       paidBy,
       splitMethod:
         isItemized

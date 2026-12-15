@@ -4,6 +4,10 @@ import {
   createClient,
 } from "@/lib/supabase/server";
 import { formatMoney } from "@/lib/currency";
+import {
+  convertExpenseToBase,
+  parseExpenseCurrency,
+} from "@/lib/expense-currency";
 
 import {
   revalidatePath,
@@ -292,7 +296,29 @@ if (
     };
   }
 
-  const currency = house.base_currency;
+  const baseCurrency = house.base_currency;
+
+  const currencyInput =
+    parseExpenseCurrency(
+      formData,
+      baseCurrency
+    );
+
+  if (!currencyInput.ok) {
+    return {
+      error: currencyInput.error,
+    };
+  }
+
+  // Entered currency: validation messages use it.
+  const currency =
+    currencyInput.currency;
+
+  const fxRate =
+    currencyInput.fxRate;
+
+  const isForeign =
+    currency !== baseCurrency;
 
   // =========================================
   // EXISTING EXPENSE
@@ -321,7 +347,10 @@ if (
         created_by,
         is_itemized,
         itemized_adjustment,
-        balance_group
+        balance_group,
+        original_currency,
+        original_amount,
+        fx_rate
         `
       )
       .eq(
@@ -844,6 +873,47 @@ if (
   }
 
   // =========================================
+  // CONVERT TO HOUSE CURRENCY
+  //
+  // Validation above ran in the entered
+  // currency. The rate comes from the form
+  // (pre-filled with the stored rate), so an
+  // unchanged expense is never re-rated.
+  // =========================================
+
+  const converted =
+    convertExpenseToBase({
+      foreign: isForeign,
+      fxRate,
+      totalCents,
+      adjustmentCents,
+      memberIds: participantIds,
+      splitCents,
+      items: isItemized
+        ? preparedItems.map(
+            (item) => ({
+              totalCents:
+                item.totalCents,
+              splitCents:
+                item.splitCents,
+            })
+          )
+        : [],
+    });
+
+  if (!converted.ok) {
+    return {
+      error: converted.error,
+    };
+  }
+
+  const baseTotalCents =
+    converted.baseTotalCents;
+
+  const baseSplitCents =
+    converted.baseSplitCents;
+
+  // =========================================
   // RECEIPT
   // =========================================
 
@@ -973,7 +1043,7 @@ if (
           memberId,
 
         amount_owed:
-          splitCents[
+          baseSplitCents[
             memberId
           ] /
           100,
@@ -998,6 +1068,12 @@ if (
               item.quantity,
 
             total_amount:
+              converted
+                .baseItems[index]
+                .totalCents /
+              100,
+
+            original_total_amount:
               item.totalCents /
               100,
 
@@ -1013,9 +1089,11 @@ if (
                     memberId,
 
                   amount_owed:
-                    item.splitCents[
+                    (converted
+                      .baseItems[index]
+                      .splitCents[
                       memberId
-                    ] /
+                    ] ?? 0) /
                     100,
                 })
               ),
@@ -1054,8 +1132,18 @@ if (
           title,
 
         p_amount:
+          baseTotalCents /
+          100,
+
+        p_original_currency:
+          currency,
+
+        p_original_amount:
           totalCents /
           100,
+
+        p_fx_rate:
+          fxRate,
 
         p_category:
           category,
@@ -1146,7 +1234,11 @@ if (
       expenseId,
 
     description:
-      `Updated expense "${title}" from ${formatMoney(Number(existingExpense.amount), currency)} to ${formatMoney(totalCents / 100, currency)}.`,
+      `Updated expense "${title}" from ${formatMoney(Number(existingExpense.original_amount ?? existingExpense.amount), existingExpense.original_currency ?? baseCurrency)} to ${formatMoney(totalCents / 100, currency)}${
+        isForeign
+          ? ` (${formatMoney(baseTotalCents / 100, baseCurrency)} at rate ${fxRate})`
+          : ""
+      }.`,
 
     metadata: {
       before: {

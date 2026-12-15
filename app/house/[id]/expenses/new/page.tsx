@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { allocateCents } from "@/lib/fx-convert";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import ExpenseForm from "./expense-form";
@@ -146,6 +147,8 @@ export default async function NewExpensePage({
     title: string;
     category: string;
     amount: string;
+    currency?: string;
+    fxRate?: string;
     paidBy: string;
     splitMethod:
       | "equal"
@@ -315,7 +318,9 @@ export default async function NewExpensePage({
         split_method,
         notes,
         is_itemized,
-        balance_group
+        balance_group,
+        original_currency,
+        original_amount
         `
       )
       .eq(
@@ -329,6 +334,27 @@ export default async function NewExpensePage({
       .maybeSingle();
 
     if (sourceExpense) {
+      // A duplicate is a NEW expense: keep the original currency
+      // and amounts, but leave the rate empty so a fresh one is
+      // fetched (old rates are never reused).
+      const sourceCurrency =
+        sourceExpense.original_currency ||
+        house.base_currency;
+
+      const sourceIsForeign =
+        sourceCurrency !==
+        house.base_currency;
+
+      const sourceOriginalAmount =
+        sourceIsForeign
+          ? Number(
+              sourceExpense.original_amount ??
+                sourceExpense.amount
+            )
+          : Number(
+              sourceExpense.amount
+            );
+
       // =====================================
       // ITEMIZED DUPLICATE
       // =====================================
@@ -346,6 +372,7 @@ export default async function NewExpensePage({
             name,
             quantity,
             total_amount,
+            original_total_amount,
             sort_order
             `
           )
@@ -411,7 +438,10 @@ export default async function NewExpensePage({
               totalAmount:
   (
     Number(
-      item.total_amount
+      sourceIsForeign
+        ? item.original_total_amount ??
+            item.total_amount
+        : item.total_amount
     ) /
     Math.max(
       Number(
@@ -464,8 +494,11 @@ export default async function NewExpensePage({
 
           amount:
             String(
-              sourceExpense.amount
+              sourceOriginalAmount
             ),
+
+          currency:
+            sourceCurrency,
 
           paidBy:
             sourceExpense.paid_by,
@@ -532,6 +565,24 @@ export default async function NewExpensePage({
             sourceExpense.amount
           );
 
+        const originalShares =
+          sourceIsForeign
+            ? allocateCents(
+                Math.round(
+                  sourceOriginalAmount *
+                    100
+                ),
+                sourceSplits.map(
+                  (split) =>
+                    Math.round(
+                      Number(
+                        split.amount_owed
+                      ) * 100
+                    )
+                )
+              )
+            : null;
+
         for (
           const split of
             sourceSplits
@@ -545,12 +596,20 @@ export default async function NewExpensePage({
             sourceExpense.split_method ===
             "exact"
           ) {
+            const index =
+              sourceSplits.indexOf(
+                split
+              );
+
             splitValues[
               split.member_id
-            ] =
-              splitAmount.toFixed(
-                2
-              );
+            ] = (
+              originalShares
+                ? originalShares[
+                    index
+                  ] / 100
+                : splitAmount
+            ).toFixed(2);
           }
 
           if (
@@ -611,8 +670,11 @@ export default async function NewExpensePage({
 
           amount:
             String(
-              sourceExpense.amount
+              sourceOriginalAmount
             ),
+
+          currency:
+            sourceCurrency,
 
           paidBy:
             sourceExpense.paid_by,

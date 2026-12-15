@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { allocateCents } from "@/lib/fx-convert";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import EditExpenseForm from "./edit-expense-form";
@@ -64,7 +65,10 @@ export default async function EditExpensePage({
         expense_date,
         notes,
         receipt_url,
-        created_by
+        created_by,
+        original_currency,
+        original_amount,
+        fx_rate
         `
       )
       .eq("id", expenseId)
@@ -193,6 +197,7 @@ export default async function EditExpensePage({
             name,
             quantity,
             total_amount,
+            original_total_amount,
             sort_order,
             expense_item_splits (
               member_id
@@ -212,6 +217,7 @@ export default async function EditExpensePage({
                   name: string;
                   quantity: number | string;
                   total_amount: number | string;
+                  original_total_amount: number | string | null;
                   sort_order: number;
                   expense_item_splits:
                     | {
@@ -225,6 +231,7 @@ export default async function EditExpensePage({
                   name: item.name,
                   quantity: item.quantity,
                   total_amount:
+                    item.original_total_amount ??
                     item.total_amount,
                   sort_order:
                     item.sort_order,
@@ -256,6 +263,55 @@ export default async function EditExpensePage({
       : Promise.resolve(null),
   ]);
 
+  // Stored amounts are in the house currency. The form edits
+  // the amounts as originally entered, so show those: the
+  // original total, and the stored split re-expressed in the
+  // original currency (largest remainder, sums exactly).
+  const originalCurrency =
+    expense.original_currency ||
+    house.base_currency;
+
+  const isForeignExpense =
+    originalCurrency !==
+    house.base_currency;
+
+  const originalTotalCents = Math.round(
+    Number(
+      expense.original_amount ??
+        expense.amount
+    ) * 100
+  );
+
+  const formExpense = {
+    ...expense,
+    amount: isForeignExpense
+      ? originalTotalCents / 100
+      : expense.amount,
+  };
+
+  const formSplits = isForeignExpense
+    ? (() => {
+        const shares = allocateCents(
+          originalTotalCents,
+          splits.map((split) =>
+            Math.round(
+              Number(
+                split.amount_owed
+              ) * 100
+            )
+          )
+        );
+
+        return splits.map(
+          (split, index) => ({
+            ...split,
+            amount_owed:
+              shares[index] / 100,
+          })
+        );
+      })()
+    : splits;
+
   return (
     <main className="min-h-screen bg-[var(--background)] px-5 pb-8 pt-7 text-[var(--text-primary)]">
       <div className="mx-auto max-w-md pb-28">
@@ -286,9 +342,15 @@ export default async function EditExpensePage({
         <EditExpenseForm
           currency={house.base_currency}
           houseId={id}
-          expense={expense}
+          initialCurrency={originalCurrency}
+          initialFxRate={String(
+            Number(
+              expense.fx_rate ?? 1
+            )
+          )}
+          expense={formExpense}
           members={members}
-          splits={splits}
+          splits={formSplits}
           initialItems={
             initialItems
           }

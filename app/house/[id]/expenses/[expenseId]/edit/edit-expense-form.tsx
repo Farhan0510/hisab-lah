@@ -5,6 +5,7 @@ import {
   currencySymbol,
   formatMoney,
 } from "@/lib/currency";
+import CurrencyRateField from "../../../currency-rate-field";
 import {
   useActionState,
   useMemo,
@@ -92,7 +93,9 @@ function initials(
 }
 
 export default function EditExpenseForm({
-  currency,
+  currency: baseCurrency,
+  initialCurrency,
+  initialFxRate,
   houseId,
   expense,
   members,
@@ -102,6 +105,8 @@ export default function EditExpenseForm({
   receiptSignedUrl,
 }: {
   currency: string;
+  initialCurrency: string;
+  initialFxRate: string;
   houseId: string;
   expense: Expense;
   members: Member[];
@@ -112,6 +117,17 @@ export default function EditExpenseForm({
   receiptSignedUrl:
     string | null;
 }) {
+  const [currency, setCurrency] =
+    useState(initialCurrency);
+
+  const [fxRate, setFxRate] =
+    useState(
+      initialCurrency ===
+        baseCurrency
+        ? ""
+        : initialFxRate
+    );
+
   const isItemized =
     Boolean(
       expense.is_itemized
@@ -953,6 +969,23 @@ const itemizedExpenseTotal =
               </p>
             )}
           </div>
+
+          <CurrencyRateField
+            baseCurrency={baseCurrency}
+            currency={currency}
+            onCurrencyChange={setCurrency}
+            rate={fxRate}
+            onRateChange={setFxRate}
+            amount={
+              isItemized
+                ? itemizedExpenseTotal
+                : Number(amount) || 0
+            }
+            initial={{
+              currency: initialCurrency,
+              rate: initialFxRate,
+            }}
+          />
 
           <div>
             <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">

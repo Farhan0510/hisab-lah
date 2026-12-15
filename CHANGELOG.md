@@ -16,6 +16,7 @@
 - Security: members can no longer move their membership to another house, change their role or relink user_id (`20261211_lock_house_member_updates.sql` trigger + tightened own-row policy).
 
 ### Added
+- Multi-currency expenses: the expense create/edit forms have a currency picker and an exchange-rate field (auto-filled from `/api/fx-rate`, overridable, required when the lookup fails) with a live converted preview. Splits, items and the expense amount are stored in the house currency; the original currency, amount and rate are kept. Editing keeps the stored rate, so old expenses are never re-rated; a total that converts to 0.00 is rejected while 0.00 item shares are allowed (`lib/expense-currency.ts`).
 - House base currency: chosen when creating a house (default MYR) and changeable by the owner in Settings only while the house has no expenses, payments, recurring bills or grocery runs (checked in the action and enforced by a DB trigger).
 - `/api/fx-rate` (auth-gated, `fx_rate` rate-limit bucket) backed by `lib/fx.ts`: server-side open.er-api.com lookup cached ~12h, any supported pair derived from one USD table; `lib/fx-client.ts` and `lib/fx-convert.ts` helpers (largest-remainder cent allocation).
 - `lib/currency.ts`: single currency config list (MYR, BDT, INR) and deterministic `formatMoney`/`formatAmount` (explicit symbols, Latin digits, western or lakh grouping; no Intl, so no hydration drift).

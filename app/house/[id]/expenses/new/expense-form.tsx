@@ -5,6 +5,7 @@ import {
   currencySymbol,
   formatMoney,
 } from "@/lib/currency";
+import CurrencyRateField from "../../currency-rate-field";
 import {
   useActionState,
   useMemo,
@@ -58,6 +59,8 @@ type ExpensePrefill = {
   title: string;
   category: string;
   amount: string;
+  currency?: string;
+  fxRate?: string;
   paidBy: string;
   splitMethod: SplitMethod;
   participantIds: string[];
@@ -82,7 +85,7 @@ const initialExpenseState = {
 };
 
 export default function ExpenseForm({
-  currency,
+  currency: baseCurrency,
   houseId,
   members,
   customCategories,
@@ -94,6 +97,17 @@ export default function ExpenseForm({
   customCategories: CustomCategory[];
   prefill?: ExpensePrefill;
 }) {
+  const [currency, setCurrency] =
+    useState(
+      prefill?.currency ||
+        baseCurrency
+    );
+
+  const [fxRate, setFxRate] =
+    useState(
+      prefill?.fxRate || ""
+    );
+
   const [
     selectedMembers,
     setSelectedMembers,
@@ -1281,6 +1295,21 @@ onChange={(e) =>
               />
             </div>
           </div>
+
+          {/* CURRENCY + EXCHANGE RATE */}
+
+          <CurrencyRateField
+            baseCurrency={baseCurrency}
+            currency={currency}
+            onCurrencyChange={setCurrency}
+            rate={fxRate}
+            onRateChange={setFxRate}
+            amount={
+              isItemized
+                ? itemizedExpenseTotal
+                : numericAmount
+            }
+          />
 
           {/* CATEGORY */}
 
