@@ -27,6 +27,7 @@
 - CHANGELOG.md.
 
 ### Changed
+- Rate-limit messages read "Too many receipt scans. Try again in N min."; blocked OCR requests are logged server-side.
 - Receipt OCR client/parser and image preparation are imported only when a receipt is picked in the new-expense form.
 - Google sign-in loads supabase-js on demand (warmed on hover/focus): /login and /signup first-load JS 200 KB → 136 KB gz.
 - Avatar URLs are signed in one `createSignedUrls` request per page and reused per viewer (2h expiry, reused while ≥1h remains) so the browser caches avatar images; payment QR codes are batch-signed but never reused.

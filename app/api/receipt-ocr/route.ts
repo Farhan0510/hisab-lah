@@ -376,6 +376,10 @@ export async function POST(
       );
 
     if (!rateLimit.allowed) {
+      console.warn(
+        `OCR blocked for ${user.id}: ${rateLimit.unavailable ? "limiter unavailable" : `retry in ${rateLimit.retryAfterSeconds}s`}`
+      );
+
       return NextResponse.json(
         {
           ok: false,

@@ -70,7 +70,7 @@ export function rateLimitMessage(
   bucket: RateLimitBucket,
   retryAfterSeconds: number
 ) {
-  return `${BUCKET_MESSAGES[bucket]} Please try again ${formatRetryAfter(
+  return `${BUCKET_MESSAGES[bucket]} Try again ${formatRetryAfter(
     retryAfterSeconds
   )}.`;
 }
