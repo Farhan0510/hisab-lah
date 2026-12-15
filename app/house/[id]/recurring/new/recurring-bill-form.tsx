@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import {
+  CURRENCIES,
   currencySymbol,
   formatMoney,
 } from "@/lib/currency";
@@ -39,7 +40,7 @@ const initialState: RecurringBillActionState = {
 };
 
 export default function RecurringBillForm({
-  currency,
+  currency: baseCurrency,
   houseId,
   members,
   customCategories,
@@ -49,6 +50,9 @@ export default function RecurringBillForm({
   members: Member[];
   customCategories: CustomCategory[];
 }) {
+  const [currency, setCurrency] =
+    useState(baseCurrency);
+
   const [amount, setAmount] =
     useState("");
 
@@ -223,6 +227,50 @@ export default function RecurringBillForm({
               placeholder="Wi-Fi"
               className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
             />
+          </div>
+
+          <div>
+            <label
+              htmlFor="currency"
+              className="mb-2 block text-xs font-medium text-[var(--text-muted)]"
+            >
+              Currency
+            </label>
+
+            <select
+              id="currency"
+              name="currency"
+              value={currency}
+              onChange={(e) =>
+                setCurrency(
+                  e.target.value
+                )
+              }
+              className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
+            >
+              {CURRENCIES.map(
+                (item) => (
+                  <option
+                    key={item.code}
+                    value={item.code}
+                  >
+                    {item.symbol}{" "}
+                    {item.code}
+                    {item.code ===
+                    baseCurrency
+                      ? " (house currency)"
+                      : ""}
+                  </option>
+                )
+              )}
+            </select>
+
+            {currency !==
+              baseCurrency && (
+              <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+                Each time an expense is created from this bill you'll confirm that day's exchange rate to {baseCurrency}.
+              </p>
+            )}
           </div>
 
           {/* AMOUNT */}

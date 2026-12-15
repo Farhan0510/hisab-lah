@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { formatMoney } from "@/lib/currency";
 import { getHouseCurrency } from "@/lib/house-currency";
+import { parseBillCurrency } from "@/lib/expense-currency";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
@@ -258,6 +259,26 @@ export async function updateRecurringBill(
         "amount"
       )
     );
+
+  const billCurrencyInput =
+    parseBillCurrency(
+      formData,
+      await getHouseCurrency(
+        supabase,
+        houseId
+      )
+    );
+
+  if (!billCurrencyInput.ok) {
+    return {
+      error:
+        billCurrencyInput.error,
+      success: null,
+    };
+  }
+
+  const billCurrency =
+    billCurrencyInput.currency;
 
   const paidBy =
     getString(
@@ -743,6 +764,9 @@ const {
 
     p_split_rows:
       rpcSplitRows,
+
+    p_currency:
+      billCurrency,
   }
 );
 
@@ -1082,7 +1106,8 @@ export async function createExpenseFromRecurringBill(
       frequency,
       next_due_date,
       notes,
-      split_method
+      split_method,
+      currency
       `
     )
     .eq(
@@ -1098,6 +1123,26 @@ export async function createExpenseFromRecurringBill(
   if (!bill) {
     redirect(
       `/house/${houseId}/recurring`
+    );
+  }
+
+  // A bill in another currency needs a confirmed exchange rate
+  // for this occurrence, so it goes through the expense form
+  // (rate auto-filled, user can override) instead of being
+  // created silently.
+  const houseCurrency =
+    await getHouseCurrency(
+      supabase,
+      houseId
+    );
+
+  if (
+    (bill.currency ||
+      houseCurrency) !==
+    houseCurrency
+  ) {
+    redirect(
+      `/house/${houseId}/expenses/new?recurring=${billId}`
     );
   }
 

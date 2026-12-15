@@ -190,6 +190,7 @@ export default async function NewExpensePage({
         title,
         category,
         amount,
+        currency,
         paid_by,
         split_method,
         notes
@@ -275,6 +276,10 @@ export default async function NewExpensePage({
           String(
             recurringBill.amount
           ),
+
+        currency:
+          recurringBill.currency ||
+          house.base_currency,
 
         paidBy:
           recurringBill.paid_by,

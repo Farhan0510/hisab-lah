@@ -259,3 +259,35 @@ export function convertExpenseToBase(
     baseItems,
   };
 }
+
+/*
+ * Currency of a recurring bill. Bills keep their own currency; the
+ * exchange rate is fixed per occurrence when an expense is created
+ * from the bill, so no rate is stored here.
+ */
+export function parseBillCurrency(
+  formData: FormData,
+  fallback: string
+):
+  | { ok: true; currency: string }
+  | { ok: false; error: string } {
+  const requested = String(
+    formData.get("currency") ||
+      fallback
+  )
+    .trim()
+    .toUpperCase();
+
+  if (!isSupportedCurrency(requested)) {
+    return {
+      ok: false,
+      error:
+        "Please choose a supported currency.",
+    };
+  }
+
+  return {
+    ok: true,
+    currency: requested,
+  };
+}

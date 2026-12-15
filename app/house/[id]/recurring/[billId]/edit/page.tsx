@@ -82,6 +82,7 @@ export default async function EditRecurringBillPage({
         title,
         category,
         amount,
+        currency,
         paid_by,
         frequency,
         next_due_date,
@@ -248,6 +249,8 @@ export default async function EditRecurringBillPage({
             customCategories
           }
           bill={{
+            currency:
+              bill.currency,
             title:
               bill.title,
             category:

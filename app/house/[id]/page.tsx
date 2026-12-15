@@ -305,6 +305,7 @@ export default async function HousePage({
         title,
         category,
         amount,
+        currency,
         next_due_date,
         is_active
         `
@@ -1134,10 +1135,12 @@ const confirmedSettlements =
                         </div>
 
                         <p className="shrink-0 text-sm font-semibold">
-                          {money(
+                          {formatMoney(
                             Number(
                               bill.amount
-                            )
+                            ),
+                            bill.currency ||
+                              house.base_currency
                           )}
                         </p>
                       </Link>
