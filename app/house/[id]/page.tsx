@@ -1,4 +1,7 @@
 import Link from "next/link";
+import CurrencyBadge, {
+  isForeignCurrency,
+} from "./currency-badge";
 import { formatMoney } from "@/lib/currency";
 import { signAvatarUrls } from "@/lib/signed-urls";
 import { createClient } from "@/lib/supabase/server";
@@ -247,6 +250,7 @@ export default async function HousePage({
         receipt_url,
         created_at,
         created_by,
+        original_currency,
         expense_splits (
           expense_id,
           member_id,
@@ -1586,6 +1590,16 @@ const confirmedSettlements =
                               expense.amount
                             )
                           )}
+                        {isForeignCurrency(
+                          expense.original_currency,
+                          house.base_currency
+                        ) && (
+                          <CurrencyBadge
+                            code={
+                              expense.original_currency
+                            }
+                          />
+                        )}
                         </p>
                       </div>
 

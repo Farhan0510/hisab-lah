@@ -85,7 +85,7 @@ export async function GET(
   const { data: house } =
     await supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", houseId)
       .single();
 
@@ -166,6 +166,9 @@ export async function GET(
       title,
       category,
       amount,
+      original_currency,
+      original_amount,
+      fx_rate,
       paid_by,
       split_method,
       is_itemized,
@@ -207,7 +210,10 @@ export async function GET(
     "Expense ID",
     "Title",
     "Category",
-    "Amount (RM)",
+    `Amount (${house.base_currency})`,
+    "Original Currency",
+    "Original Amount",
+    "FX Rate",
     "Paid By",
     "Split Method",
     "Itemized",
@@ -226,6 +232,15 @@ export async function GET(
         Number(
           expense.amount
         ).toFixed(2),
+        expense.original_currency ||
+          house.base_currency,
+        Number(
+          expense.original_amount ??
+            expense.amount
+        ).toFixed(2),
+        Number(
+          expense.fx_rate ?? 1
+        ),
         memberMap.get(
           expense.paid_by
         ) || "Unknown",

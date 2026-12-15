@@ -1,4 +1,7 @@
 import Link from "next/link";
+import CurrencyBadge, {
+  isForeignCurrency,
+} from "../../currency-badge";
 import { formatMoney } from "@/lib/currency";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
@@ -123,6 +126,7 @@ export default async function ExpenseDetailPage({
     name: string;
     quantity: number | string;
     total_amount: number | string;
+    original_total_amount: number | string | null;
     sort_order: number;
   };
 
@@ -174,6 +178,9 @@ export default async function ExpenseDetailPage({
         recurring_bill_id,
         recurring_due_date,
         is_itemized,
+        original_currency,
+        original_amount,
+        fx_rate,
         expense_splits (
           member_id,
           amount_owed
@@ -249,6 +256,13 @@ export default async function ExpenseDetailPage({
     expense_splits: splitsData,
     ...expense
   } = expenseRow;
+
+  const isForeign =
+    isForeignCurrency(
+      expense.original_currency,
+      house.base_currency
+    );
+
 
   const splits: {
     member_id: string;
@@ -350,6 +364,7 @@ export default async function ExpenseDetailPage({
             name,
             quantity,
             total_amount,
+            original_total_amount,
             sort_order,
             expense_item_splits (
               item_id,
@@ -466,6 +481,9 @@ for (const member of members) {
         quantity: item.quantity,
         total_amount:
           item.total_amount,
+        original_total_amount:
+          item.original_total_amount ??
+          null,
         sort_order:
           item.sort_order,
       })
@@ -544,6 +562,42 @@ for (const member of members) {
               )
             )}
           </p>
+
+          {isForeign && (
+            <div className="mt-2 rounded-[12px] bg-[var(--surface-raised)] px-3 py-2.5">
+              <p
+                className="text-xs font-medium text-[var(--text-secondary)]"
+                style={{
+                  fontVariantNumeric:
+                    "tabular-nums",
+                }}
+              >
+                Originally{" "}
+                {formatMoney(
+                  Number(
+                    expense.original_amount
+                  ),
+                  expense.original_currency
+                )}
+                <CurrencyBadge
+                  code={
+                    expense.original_currency
+                  }
+                />
+              </p>
+
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                Rate: 1{" "}
+                {expense.original_currency} ={" "}
+                {Number(
+                  expense.fx_rate
+                )}{" "}
+                {house.base_currency}. This
+                rate was saved with the expense
+                and is never recalculated.
+              </p>
+            </div>
+          )}
 
           <div className="mt-5 flex items-center gap-3 border-t border-[var(--border)] pt-4">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[11px] font-semibold text-[var(--text-secondary)]">
@@ -718,8 +772,9 @@ for (const member of members) {
                             </p>
                           </div>
 
+                          <div className="shrink-0 text-right">
                           <p
-                            className="shrink-0 text-sm font-semibold"
+                            className="text-sm font-semibold"
                             style={{
                               fontVariantNumeric:
                                 "tabular-nums",
@@ -731,6 +786,20 @@ for (const member of members) {
                               )
                             )}
                           </p>
+
+                          {isForeign &&
+                            item.original_total_amount !==
+                              null && (
+                              <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                                {formatMoney(
+                                  Number(
+                                    item.original_total_amount
+                                  ),
+                                  expense.original_currency
+                                )}
+                              </p>
+                            )}
+                          </div>
                         </div>
 
                         <div className="border-t border-[var(--border)]">

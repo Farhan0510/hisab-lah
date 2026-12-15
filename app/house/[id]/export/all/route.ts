@@ -108,7 +108,8 @@ export async function GET(
       .select(
         `
         id,
-        name
+        name,
+        base_currency
         `
       )
       .eq("id", houseId)
@@ -124,6 +125,9 @@ export async function GET(
       }
     );
   }
+
+  const baseCurrency =
+    house.base_currency;
 
   // =========================================
   // VERIFY LINKED MEMBER
@@ -182,6 +186,9 @@ export async function GET(
         title,
         category,
         amount,
+        original_currency,
+        original_amount,
+        fx_rate,
         paid_by,
         split_method,
         is_itemized,
@@ -225,6 +232,7 @@ export async function GET(
         title,
         category,
         amount,
+        currency,
         paid_by,
         frequency,
         next_due_date,
@@ -424,6 +432,7 @@ export async function GET(
     name: string;
     quantity: number;
     total_amount: number;
+    original_total_amount: number | null;
     sort_order: number;
     created_at: string;
   }[] = [];
@@ -441,6 +450,7 @@ export async function GET(
         name,
         quantity,
         total_amount,
+        original_total_amount,
         sort_order,
         created_at
         `
@@ -591,6 +601,7 @@ const {
     shopping_date,
     status,
     expense_id,
+    currency,
     created_by
     `
   )
@@ -846,6 +857,16 @@ const expenseComments =
   // TITLE LOOKUPS
   // =========================================
 
+  const expenseCurrencyMap =
+    new Map(
+      expenses.map(
+        (expense) => [
+          expense.id,
+          expense.original_currency,
+        ]
+      )
+    );
+
   const expenseTitleMap =
     new Map(
       expenses.map(
@@ -886,7 +907,10 @@ const expenseComments =
         "Expense ID",
         "Title",
         "Category",
-        "Amount (RM)",
+        `Amount (${baseCurrency})`,
+        "Original Currency",
+        "Original Amount",
+        "FX Rate",
         "Paid By",
         "Split Method",
         "Itemized",
@@ -903,6 +927,18 @@ const expenseComments =
           Number(
             expense.amount
           ).toFixed(2),
+
+          expense.original_currency ||
+            baseCurrency,
+
+          Number(
+            expense.original_amount ??
+              expense.amount
+          ).toFixed(2),
+
+          Number(
+            expense.fx_rate ?? 1
+          ),
 
           memberMap.get(
             expense.paid_by
@@ -937,7 +973,7 @@ const expenseComments =
         "Expense ID",
         "Expense",
         "Roommate",
-        "Amount Owed (RM)",
+        `Amount Owed (${baseCurrency})`,
         "Created At",
       ],
       expenseSplits.map(
@@ -974,7 +1010,9 @@ const expenseComments =
         "Expense",
         "Item Name",
         "Quantity",
-        "Item Total (RM)",
+        `Item Total (${baseCurrency})`,
+        "Original Currency",
+        "Original Item Total",
         "Sort Order",
         "Created At",
       ],
@@ -992,6 +1030,15 @@ const expenseComments =
 
           Number(
             item.total_amount
+          ).toFixed(2),
+
+          expenseCurrencyMap.get(
+            item.expense_id
+          ) || baseCurrency,
+
+          Number(
+            item.original_total_amount ??
+              item.total_amount
           ).toFixed(2),
 
           item.sort_order,
@@ -1013,7 +1060,7 @@ const expenseComments =
         "Expense",
         "Item",
         "Roommate",
-        "Amount Owed (RM)",
+        `Amount Owed (${baseCurrency})`,
         "Created At",
       ],
       expenseItemSplits.map(
@@ -1060,7 +1107,7 @@ const expenseComments =
   "Payment ID",
   "From",
   "To",
-  "Amount (RM)",
+  `Amount (${baseCurrency})`,
   "Payment Date",
   "Status",
   "Notes",
@@ -1106,7 +1153,8 @@ const expenseComments =
         "Recurring Bill ID",
         "Title",
         "Category",
-        "Amount (RM)",
+        "Amount",
+        "Currency",
         "Paid By",
         "Frequency",
         "Next Due Date",
@@ -1125,6 +1173,9 @@ const expenseComments =
           Number(
             bill.amount
           ).toFixed(2),
+
+          bill.currency ||
+            baseCurrency,
 
           memberMap.get(
             bill.paid_by
@@ -1239,6 +1290,16 @@ const groceryRunMembersCsv =
 // GROCERY ITEMS CSV
 // =========================================
 
+const groceryRunCurrencyMap =
+  new Map(
+    groceryRuns.map(
+      (run) => [
+        run.id,
+        run.currency,
+      ]
+    )
+  );
+
 const groceryRunTitleMap =
   new Map(
     groceryRuns.map(
@@ -1257,7 +1318,8 @@ const groceryItemsCsv =
       "Grocery Run",
       "Item Name",
       "Quantity",
-      "Item Total (RM)",
+      "Item Total",
+      "Currency",
       "Sort Order",
     ],
     groceryItems.map(
@@ -1275,6 +1337,10 @@ const groceryItemsCsv =
         Number(
           item.amount
         ).toFixed(2),
+
+        groceryRunCurrencyMap.get(
+          item.grocery_run_id
+        ) || baseCurrency,
 
         item.sort_order,
       ]
