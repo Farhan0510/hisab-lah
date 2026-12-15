@@ -13,8 +13,7 @@ import {
 } from "./reminder-actions";
 
 import {
-  calculateBalances,
-  simplifyDebts,
+  computeDebts,
 } from "@/lib/balances";
 
 function builtInCategoryEmoji(category: string) {
@@ -224,7 +223,7 @@ export default async function HousePage({
 
     supabase
       .from("houses")
-      .select("id, name, base_currency")
+      .select("id, name, base_currency, simplify_debts")
       .eq("id", id)
       .single(),
 
@@ -442,17 +441,13 @@ const confirmedSettlements =
   // BALANCES
   // =========================================
 
-  const balances =
-  calculateBalances(
-    members,
-    expenses,
-    splits,
-    confirmedSettlements
-  );
-
-  const debts =
-    simplifyDebts(
-      balances
+  const { balances, debts } =
+    computeDebts(
+      members,
+      expenses,
+      splits,
+      confirmedSettlements,
+      Boolean(house.simplify_debts)
     );
 
   const memberMap =

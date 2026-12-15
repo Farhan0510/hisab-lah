@@ -6,8 +6,7 @@ import SettlementForm from "./settlement-form";
 import BottomNav from "../../bottom-nav";
 
 import {
-  calculateBalances,
-  simplifyDebts,
+  computeDebts,
 } from "@/lib/balances";
 
 export default async function NewSettlementPage({
@@ -50,7 +49,7 @@ export default async function NewSettlementPage({
 
     supabase
       .from("houses")
-      .select("id, name, base_currency")
+      .select("id, name, base_currency, simplify_debts")
       .eq("id", id)
       .single(),
 
@@ -96,7 +95,8 @@ export default async function NewSettlementPage({
         from_member,
         to_member,
         amount,
-        settlement_date
+        settlement_date,
+        status
         `
       )
       .eq("house_id", id),
@@ -158,17 +158,20 @@ export default async function NewSettlementPage({
   // CALCULATE CURRENT DEBTS
   // =========================================
 
-  const balances =
-    calculateBalances(
+  // Only confirmed payments reduce debts. Pending ones
+  // are subtracted per pair below, so they cap the
+  // payable amount without shifting other pairs.
+  const { debts } =
+    computeDebts(
       members,
       expenses,
       splits,
-      settlements
-    );
-
-  const debts =
-    simplifyDebts(
-      balances
+      settlements.filter(
+        (settlement) =>
+          settlement.status ===
+          "confirmed"
+      ),
+      Boolean(house.simplify_debts)
     );
 
   const debtLimits: Record<
@@ -177,9 +180,40 @@ export default async function NewSettlementPage({
   > = {};
 
   for (const debt of debts) {
-    debtLimits[
-      `${debt.fromMemberId}:${debt.toMemberId}`
-    ] = debt.amount;
+    const pendingCents =
+      settlements
+        .filter(
+          (settlement) =>
+            settlement.status ===
+              "pending" &&
+            settlement.from_member ===
+              debt.fromMemberId &&
+            settlement.to_member ===
+              debt.toMemberId
+        )
+        .reduce(
+          (total, settlement) =>
+            total +
+            Math.round(
+              Number(
+                settlement.amount
+              ) * 100
+            ),
+          0
+        );
+
+    const remaining =
+      Math.max(
+        0,
+        Math.round(debt.amount * 100) -
+          pendingCents
+      ) / 100;
+
+    if (remaining > 0) {
+      debtLimits[
+        `${debt.fromMemberId}:${debt.toMemberId}`
+      ] = remaining;
+    }
   }
 
   // =========================================

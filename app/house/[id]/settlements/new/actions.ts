@@ -7,10 +7,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { writeAuditLog } from "@/lib/audit";
 
-import {
-  calculateBalances,
-  simplifyDebts,
-} from "@/lib/balances";
+import { loadHouseDebts } from "@/lib/house-debts";
 import { consumeRateLimit } from "@/lib/rate-limit";
 
 export type SettlementActionState = {
@@ -208,167 +205,24 @@ export async function createSettlement(
   }
 
   // =========================================
-  // EXPENSES
+  // CURRENT DEBT (honours the house's simplify setting)
   // =========================================
 
-  const {
-    data:
-      expensesData,
-    error:
-      expensesError,
-  } =
-    await supabase
-      .from(
-        "expenses"
-      )
-      .select(
-        `
-        id,
-        title,
-        category,
-        amount,
-        paid_by,
-        expense_date,
-        notes
-        `
-      )
-      .eq(
-        "house_id",
-        houseId
-      );
+  const houseDebts =
+    await loadHouseDebts(
+      supabase,
+      houseId
+    );
 
-  if (expensesError) {
+  if (!houseDebts) {
     return {
       error:
         "Could not verify the current balance.",
     };
   }
-
-  const expenses =
-    expensesData ?? [];
-
-  // =========================================
-  // EXPENSE SPLITS
-  // =========================================
-
-  let splits: {
-    expense_id: string;
-    member_id: string;
-    amount_owed:
-      | number
-      | string;
-  }[] = [];
-
-  const expenseIds =
-    expenses.map(
-      (expense) =>
-        expense.id
-    );
-
-  if (
-    expenseIds.length >
-    0
-  ) {
-    const {
-      data:
-        splitData,
-      error:
-        splitError,
-    } =
-      await supabase
-        .from(
-          "expense_splits"
-        )
-        .select(
-          `
-          expense_id,
-          member_id,
-          amount_owed
-          `
-        )
-        .in(
-          "expense_id",
-          expenseIds
-        );
-
-    if (splitError) {
-      return {
-        error:
-          "Could not verify the current balance.",
-      };
-    }
-
-    splits =
-      splitData ?? [];
-  }
-
-  // =========================================
-  // EXISTING SETTLEMENTS
-  // =========================================
-
-  const {
-    data:
-      settlementsData,
-    error:
-      settlementsError,
-  } =
-    await supabase
-      .from(
-        "settlements"
-      )
-      .select(
-        `
-        id,
-        from_member,
-        to_member,
-        amount,
-        settlement_date,
-        status
-        `
-      )
-      .eq(
-        "house_id",
-        houseId
-      );
-
-  if (
-    settlementsError
-  ) {
-    return {
-      error:
-        "Could not verify the current balance.",
-    };
-  }
-
-  const allSettlements =
-    settlementsData ?? [];
-
-  const confirmedSettlements =
-    allSettlements.filter(
-      (settlement) =>
-        settlement.status ===
-        "confirmed"
-    );
-
-  // =========================================
-  // CALCULATE CURRENT DEBT
-  // =========================================
-
-  const balances =
-    calculateBalances(
-      members,
-      expenses,
-      splits,
-      confirmedSettlements
-    );
-
-  const debts =
-    simplifyDebts(
-      balances
-    );
 
   const matchingDebt =
-    debts.find(
+    houseDebts.debts.find(
       (debt) =>
         debt.fromMemberId ===
           fromMember &&
@@ -377,27 +231,10 @@ export async function createSettlement(
     );
 
   const pendingAmount =
-    allSettlements
-      .filter(
-        (settlement) =>
-          settlement.status ===
-            "pending" &&
-          settlement.from_member ===
-            fromMember &&
-          settlement.to_member ===
-            toMember
-      )
-      .reduce(
-        (
-          total,
-          settlement
-        ) =>
-          total +
-          Number(
-            settlement.amount
-          ),
-        0
-      );
+    houseDebts.pendingAmount(
+      fromMember,
+      toMember
+    );
 
   if (
     !matchingDebt ||

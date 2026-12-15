@@ -1016,7 +1016,7 @@ categoryTotals[
                   </p>
 
                   <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    Part of this may be owed back to you through house balances.
+                    Part of this may be owed back to you by your roommates.
                   </p>
                 </>
               ) : (
@@ -1032,7 +1032,7 @@ categoryTotals[
                   </p>
 
                   <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    Your final repayment depends on the house&apos;s combined balances.
+                    Your final repayment depends on what you owe and are owed overall.
                   </p>
                 </>
               )}

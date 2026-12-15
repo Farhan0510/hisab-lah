@@ -7,9 +7,9 @@ import { redirect } from "next/navigation";
 import BottomNav from "../bottom-nav";
 
 import {
-  calculateBalances,
   calculateGroupBalances,
-  simplifyDebts,
+  calculateGroupDirectDebts,
+  computeDebts,
 } from "@/lib/balances";
 
 
@@ -110,7 +110,7 @@ export default async function BalancesPage({
 
     supabase
       .from("houses")
-      .select("id, name, base_currency")
+      .select("id, name, base_currency, simplify_debts")
       .eq("id", id)
       .single(),
 
@@ -396,13 +396,17 @@ export default async function BalancesPage({
   // CALCULATE BALANCES
   // =========================================
 
-  const balances =
-  calculateBalances(
-    members,
-    expenses,
-    splits,
-    confirmedSettlements
-  );
+  const simplify =
+    Boolean(house.simplify_debts);
+
+  const { balances, debts } =
+    computeDebts(
+      members,
+      expenses,
+      splits,
+      confirmedSettlements,
+      simplify
+    );
 
 const bigBillBalances =
   calculateGroupBalances(
@@ -420,11 +424,6 @@ const dailyBalances =
     "daily"
   );
 
-const debts =
-    simplifyDebts(
-      balances
-    );
-
   const currentBalance =
     balances[
       currentMember.id
@@ -439,6 +438,56 @@ const currentDailyBalance =
   dailyBalances[
     currentMember.id
   ] || 0;
+
+  // Direct mode only: who you owe / who owes you
+  // within each expense group (settlements are not
+  // tagged by group, so they are not applied).
+  function groupPairs(
+    group: "big_bill" | "daily"
+  ) {
+    if (simplify) {
+      return undefined;
+    }
+
+    return calculateGroupDirectDebts(
+      expenses,
+      splits,
+      group
+    )
+      .filter(
+        (debt) =>
+          debt.fromMemberId ===
+            currentMember!.id ||
+          debt.toMemberId ===
+            currentMember!.id
+      )
+      .map((debt) => {
+        const youOwe =
+          debt.fromMemberId ===
+          currentMember!.id;
+
+        const other =
+          memberMap.get(
+            youOwe
+              ? debt.toMemberId
+              : debt.fromMemberId
+          ) || "Unknown";
+
+        return {
+          text: youOwe
+            ? `You owe ${other}`
+            : `${other} owes you`,
+          amount: debt.amount,
+          youOwe,
+        };
+      });
+  }
+
+  const bigBillPairs =
+    groupPairs("big_bill");
+
+  const dailyPairs =
+    groupPairs("daily");
 
   const debtsYouOwe =
     debts.filter(
@@ -563,6 +612,7 @@ const currentDailyBalance =
                 currentBigBillBalance
               }
               description="Rent, utilities & major costs"
+              pairs={bigBillPairs}
             />
 
             <BalanceGroupCard
@@ -573,6 +623,7 @@ const currentDailyBalance =
                 currentDailyBalance
               }
               description="Groceries, food & outings"
+              pairs={dailyPairs}
             />
           </div>
 
@@ -1013,12 +1064,18 @@ function BalanceGroupCard({
   balance,
   description,
   currency,
+  pairs,
 }: {
   icon: string;
   title: string;
   balance: number;
   description: string;
   currency: string;
+  pairs?: {
+    text: string;
+    amount: number;
+    youOwe: boolean;
+  }[];
 }) {
   const status =
     balance > 0
@@ -1064,6 +1121,38 @@ function BalanceGroupCard({
       <p className="mt-2 text-[10px] leading-4 text-[var(--text-muted)]">
         {description}
       </p>
+
+      {pairs && pairs.length > 0 && (
+        <ul className="mt-3 space-y-1 border-t border-[var(--border)] pt-3">
+          {pairs.map((pair) => (
+            <li
+              key={pair.text}
+              className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]"
+            >
+              <span className="truncate">
+                {pair.text}
+              </span>
+
+              <span
+                className={
+                  pair.youOwe
+                    ? "text-[var(--danger)]"
+                    : "text-[var(--accent)]"
+                }
+                style={{
+                  fontVariantNumeric:
+                    "tabular-nums",
+                }}
+              >
+                {formatMoney(
+                  pair.amount,
+                  currency
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

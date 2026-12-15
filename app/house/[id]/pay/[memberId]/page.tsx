@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatMoney } from "@/lib/currency";
+import { loadHouseDebts } from "@/lib/house-debts";
 import { signPrivateUrls } from "@/lib/signed-urls";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
@@ -213,13 +214,44 @@ export default async function PayMemberPage({
   // AMOUNT
   // =========================================
 
+  // The most you can still pay this person: the
+  // current debt (direct or simplified, per the house
+  // setting) minus payments waiting for confirmation.
+  const houseDebts =
+    await loadHouseDebts(supabase, id);
+
+  if (!houseDebts) {
+    redirect(`/house/${id}/balances`);
+  }
+
+  const maxAmount =
+    houseDebts.remainingDebt(
+      currentMember.id,
+      receiver.id
+    );
+
   const parsedAmount = Number(query.amount);
 
-  const amount =
+  const requestedAmount =
     Number.isFinite(parsedAmount) &&
     parsedAmount > 0
-      ? parsedAmount
+      ? Math.round(parsedAmount * 100) / 100
       : null;
+
+  const noDebt = maxAmount <= 0;
+
+  // Suggested amount is the full remaining debt.
+  const amount = noDebt
+    ? null
+    : Math.min(
+        requestedAmount ?? maxAmount,
+        maxAmount
+      );
+
+  const wasReduced =
+    requestedAmount !== null &&
+    requestedAmount > maxAmount &&
+    !noDebt;
 
   const basePayUrl =
     `/house/${id}/pay/${memberId}`;
@@ -258,6 +290,33 @@ export default async function PayMemberPage({
           </p>
         </header>
 
+        {/* NO DEBT */}
+
+        {noDebt && (
+          <>
+            <section className="mt-6 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-5">
+              <p className="text-sm font-semibold">
+                Nothing to pay {receiver.display_name} right now
+              </p>
+
+              <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+                You do not owe {receiver.display_name} anything at the moment, or any payment you sent is already waiting for confirmation.
+              </p>
+            </section>
+
+            <Link
+              href={`/house/${id}/balances`}
+              className="mt-6 block rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] py-3.5 text-center text-sm font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
+            >
+              Back to balances
+            </Link>
+
+            <BottomNav houseId={id} />
+          </>
+        )}
+
+        {!noDebt && (
+          <>
         {/* AMOUNT */}
 
         {amount && (
@@ -277,8 +336,27 @@ export default async function PayMemberPage({
             </p>
 
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Current amount you selected to repay.
+              {wasReduced
+                ? `Reduced to the most you currently owe ${receiver.display_name}.`
+                : amount === maxAmount
+                ? `This is everything you currently owe ${receiver.display_name}.`
+                : `You currently owe ${receiver.display_name} ${money(maxAmount)} in total.`}
             </p>
+
+            {amount !== maxAmount && (
+              <Link
+                href={`${basePayUrl}?${
+                  query.provider
+                    ? `provider=${encodeURIComponent(
+                        query.provider
+                      )}&`
+                    : ""
+                }amount=${maxAmount}`}
+                className="mt-3 inline-block text-xs font-semibold text-[var(--accent)]"
+              >
+                Pay the full {money(maxAmount)}
+              </Link>
+            )}
           </section>
         )}
 
@@ -410,7 +488,10 @@ export default async function PayMemberPage({
           </Link>
         </div>
 
-        <BottomNav houseId={id} />
+          </>
+        )}
+
+        {!noDebt && <BottomNav houseId={id} />}
       </div>
     </main>
   );
