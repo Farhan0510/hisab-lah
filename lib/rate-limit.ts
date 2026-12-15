@@ -16,7 +16,8 @@ export type RateLimitBucket =
   | "house_create"
   | "member_add"
   | "comment"
-  | "password_change";
+  | "password_change"
+  | "fx_rate";
 
 export type RateLimitResult = {
   allowed: boolean;
@@ -38,6 +39,7 @@ const BUCKET_MESSAGES: Record<
   member_add: "Too many roommates added.",
   comment: "Too many comments.",
   password_change: "Too many password changes.",
+  fx_rate: "Too many exchange rate lookups.",
 };
 
 // Postgres raises this from the invite RPCs (PostgREST maps it to 429).

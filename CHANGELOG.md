@@ -16,6 +16,7 @@
 - Security: members can no longer move their membership to another house, change their role or relink user_id (`20261211_lock_house_member_updates.sql` trigger + tightened own-row policy).
 
 ### Added
+- `/api/fx-rate` (auth-gated, `fx_rate` rate-limit bucket) backed by `lib/fx.ts`: server-side open.er-api.com lookup cached ~12h, any supported pair derived from one USD table; `lib/fx-client.ts` and `lib/fx-convert.ts` helpers (largest-remainder cent allocation).
 - `lib/currency.ts`: single currency config list (MYR, BDT, INR) and deterministic `formatMoney`/`formatAmount` (explicit symbols, Latin digits, western or lakh grouping; no Intl, so no hydration drift).
 - `supabase/scripts/rate_limits_staging.sql`: lower limits, view live counters, reset and restore defaults for testing rate limits on staging.
 - `supabase/migrations/20261210_perf_indexes.sql`: indexes on audit_logs(house_id, created_at), expense_comments(expense_id, created_at), recurring_bills(house_id, next_due_date), expenses(house_id, expense_date, created_at).
