@@ -16,6 +16,7 @@
 - Security: members can no longer move their membership to another house, change their role or relink user_id (`20261211_lock_house_member_updates.sql` trigger + tightened own-row policy).
 
 ### Added
+- House base currency: chosen when creating a house (default MYR) and changeable by the owner in Settings only while the house has no expenses, payments, recurring bills or grocery runs (checked in the action and enforced by a DB trigger).
 - `/api/fx-rate` (auth-gated, `fx_rate` rate-limit bucket) backed by `lib/fx.ts`: server-side open.er-api.com lookup cached ~12h, any supported pair derived from one USD table; `lib/fx-client.ts` and `lib/fx-convert.ts` helpers (largest-remainder cent allocation).
 - `lib/currency.ts`: single currency config list (MYR, BDT, INR) and deterministic `formatMoney`/`formatAmount` (explicit symbols, Latin digits, western or lakh grouping; no Intl, so no hydration drift).
 - `supabase/scripts/rate_limits_staging.sql`: lower limits, view live counters, reset and restore defaults for testing rate limits on staging.

@@ -10,6 +10,8 @@ import ProfileForm from "./profile-form";
 import PasswordForm from "./password-form";
 import RoommateControls from "./roommate-controls";
 import HouseNameForm from "./house-name-form";
+import HouseCurrencyForm from "./house-currency-form";
+import { getCurrency } from "@/lib/currency";
 import AvatarForm from "./avatar-form";
 import HouseDangerZone from "./house-danger-zone";
 import {
@@ -114,7 +116,8 @@ export default async function SettingsPage({
         id,
         name,
         invite_code,
-        created_by
+        created_by,
+        base_currency
         `
       )
       .eq("id", id)
@@ -654,6 +657,35 @@ if (profile?.avatar_url) {
             ) : (
               <p className="mt-3 text-xs text-[var(--text-muted)]">
                 Only the house owner can change the house name.
+              </p>
+            )}
+          </div>
+
+          <div className="mt-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <p className="text-sm font-medium">
+              House currency
+            </p>
+
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              {getCurrency(house.base_currency).symbol}{" "}
+              {getCurrency(house.base_currency).code} ·{" "}
+              {getCurrency(house.base_currency).name}
+            </p>
+
+            {isOwner ? (
+              <div className="mt-4">
+                <HouseCurrencyForm
+                  houseId={id}
+                  currentCurrency={house.base_currency ?? "MYR"}
+                />
+
+                <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+                  Can only be changed while the house has no expenses, payments, recurring bills or grocery runs.
+                </p>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-[var(--text-muted)]">
+                Only the house owner can change the house currency.
               </p>
             )}
           </div>
