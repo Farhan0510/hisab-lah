@@ -2,7 +2,15 @@
 
 ## Unreleased
 
+### Changed
+- Debts are now direct pairwise by default ("who paid for you" is who you owe, net of confirmed payments between the same two people); the old house-wide simplification is an owner-only setting (`houses.simplify_debts`, migration `20261216_simplify_debts.sql`). Per-person totals are identical in both modes, and big bill / daily cards show a per-pair breakdown in direct mode.
+- Pay page caps the amount at what you still owe (minus pending payments), suggests the full remaining debt and shows a notice when nothing is owed.
+
+### Added
+- `npm test` (node:test) with balance tests: pair debts, net-total invariant across both modes, and a frozen copy of the pre-change simplification to prove it is unchanged.
+
 ### Fixed
+- Settlement form no longer treats pending payments as confirmed when computing debts; they now only reduce the payable amount of their own pair.
 - Security: house creation (10/hour), adding placeholder roommates (30/hour), expense comments (30/10 min) and password changes (5/hour) are rate limited; the add-roommate form now shows errors returned by the action instead of closing.
 - Security: receipt, payment-proof, payment-QR and avatar uploads limited to 60/hour per user (checked only when a file is attached, before the upload).
 - Security: CSV/ZIP export routes limited to 10/hour per user; blocked downloads return to the export page with a banner (429 JSON for non-navigation requests).
