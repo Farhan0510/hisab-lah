@@ -4,6 +4,10 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { generateInviteCode } from "@/lib/invite-code";
 import { consumeRateLimit } from "@/lib/rate-limit";
+import {
+  DEFAULT_CURRENCY,
+  isSupportedCurrency,
+} from "@/lib/currency";
 
 
 export async function createHouse(formData: FormData) {
@@ -21,6 +25,16 @@ export async function createHouse(formData: FormData) {
 
   if (!houseName) {
     redirect("/dashboard?error=Please enter a house name");
+  }
+
+  const baseCurrencyInput = String(
+    formData.get("baseCurrency") || DEFAULT_CURRENCY
+  );
+
+  if (!isSupportedCurrency(baseCurrencyInput)) {
+    redirect(
+      "/dashboard?error=Please choose a supported currency"
+    );
   }
 
   const rateLimit = await consumeRateLimit(
@@ -44,6 +58,7 @@ export async function createHouse(formData: FormData) {
       name: houseName,
       invite_code: inviteCode,
       created_by: user.id,
+      base_currency: baseCurrencyInput,
     })
     .select()
     .single();

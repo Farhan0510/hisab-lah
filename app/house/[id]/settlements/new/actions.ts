@@ -1,6 +1,8 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { formatMoney } from "@/lib/currency";
+import { getHouseCurrency } from "@/lib/house-currency";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { writeAuditLog } from "@/lib/audit";
@@ -440,14 +442,10 @@ export async function createSettlement(
     amountCents >
     maximumCents
   ) {
+    const currency = await getHouseCurrency(supabase, houseId);
     return {
       error:
-        `The maximum payment is RM ${(
-          maximumCents /
-          100
-        ).toFixed(
-          2
-        )}.`,
+        `The maximum payment is ${formatMoney(maximumCents / 100, currency)}.`,
     };
   }
 
@@ -655,6 +653,7 @@ export async function createSettlement(
   // AUDIT LOG
   // =========================================
 
+  const currency = await getHouseCurrency(supabase, houseId);
   await writeAuditLog({
     supabase,
 
@@ -673,12 +672,7 @@ export async function createSettlement(
       settlement.id,
 
     description:
-      `Submitted a payment of RM ${(
-        amountCents /
-        100
-      ).toFixed(
-        2
-      )} for confirmation.`,
+      `Submitted a payment of ${formatMoney(amountCents / 100, currency)} for confirmation.`,
 
     metadata: {
       fromMember,

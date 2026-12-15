@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import {
+  currencySymbol,
+  formatMoney,
+} from "@/lib/currency";
+import CurrencyRateField from "../../../currency-rate-field";
+import {
   useActionState,
   useMemo,
   useState,
@@ -88,6 +93,9 @@ function initials(
 }
 
 export default function EditExpenseForm({
+  currency: baseCurrency,
+  initialCurrency,
+  initialFxRate,
   houseId,
   expense,
   members,
@@ -96,6 +104,9 @@ export default function EditExpenseForm({
   customCategories,
   receiptSignedUrl,
 }: {
+  currency: string;
+  initialCurrency: string;
+  initialFxRate: string;
   houseId: string;
   expense: Expense;
   members: Member[];
@@ -106,6 +117,17 @@ export default function EditExpenseForm({
   receiptSignedUrl:
     string | null;
 }) {
+  const [currency, setCurrency] =
+    useState(initialCurrency);
+
+  const [fxRate, setFxRate] =
+    useState(
+      initialCurrency ===
+        baseCurrency
+        ? ""
+        : initialFxRate
+    );
+
   const isItemized =
     Boolean(
       expense.is_itemized
@@ -901,7 +923,7 @@ const itemizedExpenseTotal =
 
             <div className="flex overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--background)] transition focus-within:border-[var(--accent)]">
               <span className="flex items-center border-r border-[var(--border)] px-4 text-sm text-[var(--text-muted)]">
-                RM
+                {currencySymbol(currency)}
               </span>
 
               <input
@@ -947,6 +969,23 @@ const itemizedExpenseTotal =
               </p>
             )}
           </div>
+
+          <CurrencyRateField
+            baseCurrency={baseCurrency}
+            currency={currency}
+            onCurrencyChange={setCurrency}
+            rate={fxRate}
+            onRateChange={setFxRate}
+            amount={
+              isItemized
+                ? itemizedExpenseTotal
+                : Number(amount) || 0
+            }
+            initial={{
+              currency: initialCurrency,
+              rate: initialFxRate,
+            }}
+          />
 
           <div>
             <label className="mb-2 block text-xs font-medium text-[var(--text-muted)]">
@@ -1277,7 +1316,7 @@ const itemizedExpenseTotal =
 
                         <div className="flex overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--background)]">
                           <span className="flex items-center border-r border-[var(--border)] px-2.5 text-xs text-[var(--text-muted)]">
-                            RM
+                            {currencySymbol(currency)}
                           </span>
 
                           <input
@@ -1313,15 +1352,14 @@ const itemizedExpenseTotal =
   </span>
 
   <span className="text-xs font-semibold text-[var(--text-primary)]">
-    RM{" "}
-    {(
+    {formatMoney((
       (Number(
         item.quantity
       ) || 0) *
       (Number(
         item.totalAmount
       ) || 0)
-    ).toFixed(2)}
+    ), currency)}
   </span>
 </div>
                     <div>
@@ -1441,10 +1479,7 @@ const itemizedExpenseTotal =
     </span>
 
     <span className="text-sm font-semibold">
-      RM{" "}
-      {itemTotal.toFixed(
-        2
-      )}
+      {formatMoney(itemTotal, currency)}
     </span>
   </div>
 
@@ -1461,10 +1496,9 @@ const itemizedExpenseTotal =
         0
           ? "+"
           : "-"}
-        RM{" "}
-        {Math.abs(
+        {formatMoney(Math.abs(
           itemizedAdjustment
-        ).toFixed(2)}
+        ), currency)}
       </span>
     </div>
   )}
@@ -1488,10 +1522,7 @@ const itemizedExpenseTotal =
             : "text-[var(--warning)]"
         }`}
       >
-        RM{" "}
-        {itemizedExpenseTotal.toFixed(
-          2
-        )}
+        {formatMoney(itemizedExpenseTotal, currency)}
       </span>
     </div>
   </div>
@@ -1515,7 +1546,7 @@ const itemizedExpenseTotal =
                 </p>
 
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  Existing normal expenses are edited using exact RM amounts.
+                  Existing normal expenses are edited using exact {currencySymbol(currency)} amounts.
                 </p>
               </div>
 
@@ -1595,7 +1626,7 @@ const itemizedExpenseTotal =
               </p>
 
               <span className="text-xs text-[var(--text-muted)]">
-                Exact RM
+                Exact {currencySymbol(currency)}
               </span>
             </div>
 
@@ -1615,7 +1646,7 @@ const itemizedExpenseTotal =
                     </span>
 
                     <span className="text-xs text-[var(--text-muted)]">
-                      RM
+                      {currencySymbol(currency)}
                     </span>
 
                     <input
@@ -1669,10 +1700,7 @@ const itemizedExpenseTotal =
                       : "text-[var(--warning)]"
                   }`}
                 >
-                  RM{" "}
-                  {assignedTotal.toFixed(
-                    2
-                  )}
+                  {formatMoney(assignedTotal, currency)}
                 </span>
               </div>
 
@@ -1680,10 +1708,7 @@ const itemizedExpenseTotal =
                 target >
                   0 && (
                   <p className="mt-2 text-xs text-[var(--warning)]">
-                    Must equal RM{" "}
-                    {target.toFixed(
-                      2
-                    )}
+                    Must equal {formatMoney(target, currency)}
                   </p>
                 )}
             </div>

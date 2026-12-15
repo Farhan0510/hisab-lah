@@ -1,6 +1,9 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { formatMoney } from "@/lib/currency";
+import { getHouseCurrency } from "@/lib/house-currency";
+import { parseBillCurrency } from "@/lib/expense-currency";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
@@ -59,6 +62,28 @@ export async function createRecurringBill(
       "amount"
     )
   );
+
+  const houseCurrency =
+    await getHouseCurrency(
+      supabase,
+      houseId
+    );
+
+  const billCurrencyInput =
+    parseBillCurrency(
+      formData,
+      houseCurrency
+    );
+
+  if (!billCurrencyInput.ok) {
+    return {
+      error:
+        billCurrencyInput.error,
+    };
+  }
+
+  const currency =
+    billCurrencyInput.currency;
 
   const paidBy = getString(
     formData,
@@ -451,6 +476,7 @@ export async function createRecurringBill(
       title,
       category,
       amount,
+      currency,
       paid_by: paidBy,
       frequency,
       next_due_date:
@@ -541,9 +567,7 @@ export async function createRecurringBill(
     action: "create",
     entityType: "recurring_bill",
     entityId: recurringBill.id,
-    description: `Created recurring bill "${title}" for RM ${amount.toFixed(
-      2
-    )}.`,
+    description: `Created recurring bill "${title}" for ${formatMoney(amount, currency)}.`,
     metadata: {
       title,
       category,

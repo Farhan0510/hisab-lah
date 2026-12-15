@@ -1,6 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import {
+  currencySymbol,
+  formatMoney,
+} from "@/lib/currency";
 
 import {
   useActionState,
@@ -20,6 +24,7 @@ const initialState = {
 };
 
 export default function SettlementForm({
+  currency,
   houseId,
   members,
   defaultFromMember,
@@ -27,6 +32,7 @@ export default function SettlementForm({
   defaultAmount,
   debtLimits,
 }: {
+  currency: string;
   houseId: string;
   members: Member[];
   defaultFromMember?: string;
@@ -706,10 +712,7 @@ async function handleProofChange(
                 "tabular-nums",
             }}
           >
-            RM{" "}
-            {currentDebt.toFixed(
-              2
-            )}
+            {formatMoney(currentDebt, currency)}
           </p>
 
           <p className="mt-1 text-xs text-[var(--text-muted)]">
@@ -755,10 +758,7 @@ async function handleProofChange(
                         : "border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
                     }`}
                   >
-                    RM{" "}
-                    {amount.toFixed(
-                      2
-                    )}
+                    {formatMoney(amount, currency)}
                   </button>
                 );
               }
@@ -774,7 +774,7 @@ async function handleProofChange(
           }`}
         >
           <span className="flex items-center border-r border-[var(--border)] px-4 text-sm text-[var(--text-muted)]">
-            RM
+            {currencySymbol(currency)}
           </span>
 
           <input
@@ -811,10 +811,7 @@ async function handleProofChange(
 
         {amountTooHigh && (
           <p className="mt-2 text-xs text-[var(--danger)]">
-            Maximum payment is RM{" "}
-            {currentDebt.toFixed(
-              2
-            )}
+            Maximum payment is {formatMoney(currentDebt, currency)}
             .
           </p>
         )}

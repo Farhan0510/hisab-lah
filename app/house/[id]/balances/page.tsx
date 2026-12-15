@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatMoney } from "@/lib/currency";
 import { signAvatarUrls } from "@/lib/signed-urls";
 import { separateEmbeddedSplits } from "@/lib/expense-splits";
 import { createClient } from "@/lib/supabase/server";
@@ -11,15 +12,6 @@ import {
   simplifyDebts,
 } from "@/lib/balances";
 
-function money(amount: number) {
-  const absolute = Math.abs(amount).toFixed(2);
-
-  if (amount < 0) {
-    return `-RM ${absolute}`;
-  }
-
-  return `RM ${absolute}`;
-}
 
 function initials(name: string) {
   const parts = name
@@ -118,7 +110,7 @@ export default async function BalancesPage({
 
     supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", id)
       .single(),
 
@@ -191,6 +183,11 @@ export default async function BalancesPage({
   if (!house) {
     redirect("/dashboard");
   }
+
+  const currency = house.base_currency;
+
+  const money = (amount: number) =>
+    formatMoney(amount, currency);
 
   // =========================================
   // MEMBERS
@@ -559,6 +556,7 @@ const currentDailyBalance =
 
           <div className="grid grid-cols-2 gap-3">
             <BalanceGroupCard
+              currency={currency}
               icon="🏠"
               title="Big bills"
               balance={
@@ -568,6 +566,7 @@ const currentDailyBalance =
             />
 
             <BalanceGroupCard
+              currency={currency}
               icon="🛒"
               title="Daily spend"
               balance={
@@ -638,10 +637,11 @@ const currentDailyBalance =
 
                       <div className="shrink-0 text-right">
                         <p className="text-sm font-semibold">
-                          RM{" "}
-                          {Number(
-                            settlement.amount
-                          ).toFixed(2)}
+                          {money(
+                            Number(
+                              settlement.amount
+                            )
+                          )}
                         </p>
 
                         <p className="mt-0.5 text-[9px] font-semibold uppercase tracking-[0.07em] text-[var(--warning)]">
@@ -755,10 +755,11 @@ const currentDailyBalance =
     </div>
 
     <p className="shrink-0 text-xs font-semibold text-[var(--warning)]">
-      RM{" "}
-      {Number(
-        pendingPayment.amount
-      ).toFixed(2)}
+      {money(
+        Number(
+          pendingPayment.amount
+        )
+      )}
       {"  ›"}
     </p>
   </Link>
@@ -871,10 +872,11 @@ const currentDailyBalance =
     href={`/house/${id}/settlements/${pendingPayment.id}`}
     className="mt-1.5 inline-flex rounded-full bg-[var(--warning-soft)] px-2 py-1 text-[9px] font-semibold text-[var(--warning)]"
   >
-    RM{" "}
-    {Number(
-      pendingPayment.amount
-    ).toFixed(2)}
+    {money(
+      Number(
+        pendingPayment.amount
+      )
+    )}
     {" pending confirmation →"}
   </Link>
 )}
@@ -1010,11 +1012,13 @@ function BalanceGroupCard({
   title,
   balance,
   description,
+  currency,
 }: {
   icon: string;
   title: string;
   balance: number;
   description: string;
+  currency: string;
 }) {
   const status =
     balance > 0
@@ -1054,7 +1058,7 @@ function BalanceGroupCard({
       >
         {balance > 0 &&
           "+"}
-        {money(balance)}
+        {formatMoney(balance, currency)}
       </p>
 
       <p className="mt-2 text-[10px] leading-4 text-[var(--text-muted)]">

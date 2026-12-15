@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatMoney } from "@/lib/currency";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import DeleteSettlementButton from "../delete-settlement-button";
@@ -8,9 +9,6 @@ import {
   rejectSettlement,
 } from "./actions";
 
-function money(amount: number) {
-  return `RM ${Math.abs(amount).toFixed(2)}`;
-}
 
 function initials(name: string) {
   return String(name)
@@ -72,7 +70,7 @@ export default async function SettlementDetailsPage({
 
     supabase
       .from("houses")
-      .select("id, name, created_by")
+      .select("id, name, created_by, base_currency")
       .eq("id", id)
       .single(),
 
@@ -112,6 +110,9 @@ export default async function SettlementDetailsPage({
   if (!house) {
     redirect("/dashboard");
   }
+
+  const money = (amount: number) =>
+    formatMoney(amount, house.base_currency, { absolute: true });
 
   // =========================================
   // VERIFY CURRENT USER IS A MEMBER

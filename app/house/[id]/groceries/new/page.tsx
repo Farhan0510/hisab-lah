@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CURRENCIES } from "@/lib/currency";
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
@@ -106,7 +107,7 @@ export default async function NewGroceryRunPage({
         "houses"
       )
       .select(
-        "id, name"
+        "id, name, base_currency"
       )
       .eq(
         "id",
@@ -250,6 +251,38 @@ export default async function NewGroceryRunPage({
               fromReceipt
             }
           />
+
+          <div className="rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <label
+              htmlFor="currency"
+              className="text-xs font-medium text-[var(--text-muted)]"
+            >
+              Currency
+            </label>
+
+            <select
+              id="currency"
+              name="currency"
+              defaultValue={house.base_currency}
+              className="mt-2 w-full rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-3 text-sm outline-none focus:border-[var(--accent)]"
+            >
+              {CURRENCIES.map((item) => (
+                <option
+                  key={item.code}
+                  value={item.code}
+                >
+                  {item.symbol} {item.code}
+                  {item.code === house.base_currency
+                    ? " (house currency)"
+                    : ""}
+                </option>
+              ))}
+            </select>
+
+            <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+              Item prices are entered in this currency. If it differs from the house currency you&apos;ll confirm the exchange rate when you finish the run.
+            </p>
+          </div>
 
           {/* PARTICIPANTS */}
 

@@ -3,6 +3,11 @@
 import {
   createClient,
 } from "@/lib/supabase/server";
+import { formatMoney } from "@/lib/currency";
+import {
+  convertExpenseToBase,
+  parseExpenseCurrency,
+} from "@/lib/expense-currency";
 
 import {
   revalidatePath,
@@ -140,7 +145,7 @@ if (
 ) {
   return {
     error:
-      "Receipt adjustment must be between -RM1.00 and RM1.00.",
+      "Receipt adjustment must be between -1.00 and 1.00.",
   };
 }
 
@@ -273,7 +278,7 @@ if (
     await supabase
       .from("houses")
       .select(
-        "id, created_by"
+        "id, created_by, base_currency"
       )
       .eq(
         "id",
@@ -290,6 +295,30 @@ if (
         "House not found.",
     };
   }
+
+  const baseCurrency = house.base_currency;
+
+  const currencyInput =
+    parseExpenseCurrency(
+      formData,
+      baseCurrency
+    );
+
+  if (!currencyInput.ok) {
+    return {
+      error: currencyInput.error,
+    };
+  }
+
+  // Entered currency: validation messages use it.
+  const currency =
+    currencyInput.currency;
+
+  const fxRate =
+    currencyInput.fxRate;
+
+  const isForeign =
+    currency !== baseCurrency;
 
   // =========================================
   // EXISTING EXPENSE
@@ -318,7 +347,10 @@ if (
         created_by,
         is_itemized,
         itemized_adjustment,
-        balance_group
+        balance_group,
+        original_currency,
+        original_amount,
+        fx_rate
         `
       )
       .eq(
@@ -649,22 +681,12 @@ if (
     ) {
       return {
         error:
-          `Items total RM ${(
-            itemGrandTotalCents /
-            100
-          ).toFixed(
-            2
-          )} plus adjustment ${(
+          `Items total ${formatMoney(itemGrandTotalCents / 100, currency)} plus adjustment ${(
             adjustmentCents /
             100
           ).toFixed(
             2
-          )} does not equal expense total RM ${(
-            totalCents /
-            100
-          ).toFixed(
-            2
-          )}.`,
+          )} does not equal expense total ${formatMoney(totalCents / 100, currency)}.`,
       };
     }
 
@@ -818,17 +840,7 @@ if (
     ) {
       return {
         error:
-          `Split currently totals RM ${(
-            assignedCents /
-            100
-          ).toFixed(
-            2
-          )}. It must equal RM ${(
-            totalCents /
-            100
-          ).toFixed(
-            2
-          )}.`,
+          `Split currently totals ${formatMoney(assignedCents / 100, currency)}. It must equal ${formatMoney(totalCents / 100, currency)}.`,
       };
     }
   }
@@ -859,6 +871,47 @@ if (
         "The calculated split does not match the expense total.",
     };
   }
+
+  // =========================================
+  // CONVERT TO HOUSE CURRENCY
+  //
+  // Validation above ran in the entered
+  // currency. The rate comes from the form
+  // (pre-filled with the stored rate), so an
+  // unchanged expense is never re-rated.
+  // =========================================
+
+  const converted =
+    convertExpenseToBase({
+      foreign: isForeign,
+      fxRate,
+      totalCents,
+      adjustmentCents,
+      memberIds: participantIds,
+      splitCents,
+      items: isItemized
+        ? preparedItems.map(
+            (item) => ({
+              totalCents:
+                item.totalCents,
+              splitCents:
+                item.splitCents,
+            })
+          )
+        : [],
+    });
+
+  if (!converted.ok) {
+    return {
+      error: converted.error,
+    };
+  }
+
+  const baseTotalCents =
+    converted.baseTotalCents;
+
+  const baseSplitCents =
+    converted.baseSplitCents;
 
   // =========================================
   // RECEIPT
@@ -990,7 +1043,7 @@ if (
           memberId,
 
         amount_owed:
-          splitCents[
+          baseSplitCents[
             memberId
           ] /
           100,
@@ -1015,6 +1068,12 @@ if (
               item.quantity,
 
             total_amount:
+              converted
+                .baseItems[index]
+                .totalCents /
+              100,
+
+            original_total_amount:
               item.totalCents /
               100,
 
@@ -1030,9 +1089,11 @@ if (
                     memberId,
 
                   amount_owed:
-                    item.splitCents[
+                    (converted
+                      .baseItems[index]
+                      .splitCents[
                       memberId
-                    ] /
+                    ] ?? 0) /
                     100,
                 })
               ),
@@ -1071,8 +1132,18 @@ if (
           title,
 
         p_amount:
+          baseTotalCents /
+          100,
+
+        p_original_currency:
+          currency,
+
+        p_original_amount:
           totalCents /
           100,
+
+        p_fx_rate:
+          fxRate,
 
         p_category:
           category,
@@ -1163,16 +1234,11 @@ if (
       expenseId,
 
     description:
-      `Updated expense "${title}" from RM ${Number(
-        existingExpense.amount
-      ).toFixed(
-        2
-      )} to RM ${(
-        totalCents /
-        100
-      ).toFixed(
-        2
-      )}.`,
+      `Updated expense "${title}" from ${formatMoney(Number(existingExpense.original_amount ?? existingExpense.amount), existingExpense.original_currency ?? baseCurrency)} to ${formatMoney(totalCents / 100, currency)}${
+        isForeign
+          ? ` (${formatMoney(baseTotalCents / 100, baseCurrency)} at rate ${fxRate})`
+          : ""
+      }.`,
 
     metadata: {
       before: {

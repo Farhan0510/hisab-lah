@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import {
+  CURRENCIES,
+  currencySymbol,
+  formatMoney,
+} from "@/lib/currency";
+import {
   useActionState,
   useMemo,
   useState,
@@ -33,6 +38,7 @@ type SplitMethod =
   | "shares";
 
 type BillData = {
+  currency?: string;
   title: string;
   category: string;
   amount: string;
@@ -52,18 +58,26 @@ const initialState: RecurringBillEditState = {
 };
 
 export default function RecurringBillEditForm({
+  currency: baseCurrency,
   houseId,
   billId,
   members,
   customCategories,
   bill,
 }: {
+  currency: string;
   houseId: string;
   billId: string;
   members: Member[];
   customCategories: CustomCategory[];
   bill: BillData;
 }) {
+  const [currency, setCurrency] =
+    useState(
+      bill.currency ||
+        baseCurrency
+    );
+
   const [amount, setAmount] =
     useState(bill.amount);
 
@@ -293,6 +307,50 @@ export default function RecurringBillEditForm({
               />
             </div>
 
+            <div>
+              <label
+                htmlFor="currency"
+                className="mb-2 block text-xs font-medium text-[var(--text-muted)]"
+              >
+                Currency
+              </label>
+
+              <select
+                id="currency"
+                name="currency"
+                value={currency}
+                onChange={(e) =>
+                  setCurrency(
+                    e.target.value
+                  )
+                }
+                className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
+              >
+                {CURRENCIES.map(
+                  (item) => (
+                    <option
+                      key={item.code}
+                      value={item.code}
+                    >
+                      {item.symbol}{" "}
+                      {item.code}
+                      {item.code ===
+                      baseCurrency
+                        ? " (house currency)"
+                        : ""}
+                    </option>
+                  )
+                )}
+              </select>
+
+              {currency !==
+                baseCurrency && (
+                <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+                  Each time an expense is created from this bill you&apos;ll confirm that day&apos;s exchange rate to {baseCurrency}.
+                </p>
+              )}
+            </div>
+
             {/* AMOUNT */}
 
             <div>
@@ -302,7 +360,7 @@ export default function RecurringBillEditForm({
 
               <div className="flex overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--background)] transition focus-within:border-[var(--accent)]">
                 <span className="flex items-center border-r border-[var(--border)] px-4 text-sm text-[var(--text-muted)]">
-                  RM
+                  {currencySymbol(currency)}
                 </span>
 
                 <input
@@ -595,7 +653,7 @@ export default function RecurringBillEditForm({
               ],
               [
                 "exact",
-                "Exact RM",
+                `Exact ${currencySymbol(currency)}`,
               ],
               [
                 "percentage",
@@ -663,13 +721,10 @@ export default function RecurringBillEditForm({
                 numericAmount >
                   0 && (
                   <p className="shrink-0 text-sm font-semibold">
-                    RM{" "}
-                    {(
+                    {formatMoney((
                       numericAmount /
                       selectedMembers.length
-                    ).toFixed(
-                      2
-                    )}
+                    ), currency)}
                   </p>
                 )}
             </div>
@@ -704,12 +759,13 @@ export default function RecurringBillEditForm({
                       value
                     )
                   }
-                  prefix="RM"
+                  prefix={currencySymbol(currency)}
                 />
               )
             )}
 
             <SplitSummary
+              currency={currency}
               label="Assigned"
               current={
                 exactTotal
@@ -757,6 +813,7 @@ export default function RecurringBillEditForm({
             )}
 
             <SplitSummary
+              currency={currency}
               label="Total percentage"
               current={
                 percentageTotal
@@ -956,11 +1013,13 @@ function SplitInputRow({
 }
 
 function SplitSummary({
+  currency,
   label,
   current,
   target,
   type,
 }: {
+  currency: string;
   label: string;
   current: number;
   target: number;
@@ -1001,9 +1060,7 @@ function SplitSummary({
         >
           {type ===
           "money"
-            ? `RM ${current.toFixed(
-                2
-              )}`
+            ? `${formatMoney(current, currency)}`
             : `${current.toFixed(
                 2
               )}%`}
@@ -1015,9 +1072,7 @@ function SplitSummary({
           <p className="mt-2 text-xs text-[var(--warning)]">
             {type ===
             "money"
-              ? `Must equal RM ${target.toFixed(
-                  2
-                )}`
+              ? `Must equal ${formatMoney(target, currency)}`
               : "Must equal 100%"}
           </p>
         )}

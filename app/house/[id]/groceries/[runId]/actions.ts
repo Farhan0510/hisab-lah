@@ -1,6 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { getHouseCurrency } from "@/lib/house-currency";
+import {
+  convertExpenseToBase,
+  parseBillCurrency,
+  parseExpenseCurrency,
+} from "@/lib/expense-currency";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
@@ -378,7 +384,8 @@ export async function finishGroceryRun(
       `
       id,
       title,
-      shopping_date
+      shopping_date,
+      currency
       `
     )
     .eq("id", runId)
@@ -608,9 +615,129 @@ export async function finishGroceryRun(
     fail(
       houseId,
       runId,
-      "The grocery run total must be greater than RM 0.00."
+      "The grocery run total must be greater than zero."
     );
   }
+
+  // =========================================
+  // CONVERT TO HOUSE CURRENCY
+  //
+  // Items are priced in the run's currency.
+  // The run currency comes from the database,
+  // never from the form; only the rate is read
+  // from the form (auto-filled, overridable).
+  // =========================================
+
+  const baseCurrency =
+    await getHouseCurrency(
+      supabase,
+      houseId
+    );
+
+  const runCurrency =
+    fullRun.currency ||
+    baseCurrency;
+
+  const rateForm =
+    new FormData();
+
+  rateForm.set(
+    "currency",
+    runCurrency
+  );
+
+  rateForm.set(
+    "fxRate",
+    String(
+      formData.get("fxRate") ?? ""
+    )
+  );
+
+  const currencyInput =
+    parseExpenseCurrency(
+      rateForm,
+      baseCurrency
+    );
+
+  if (!currencyInput.ok) {
+    fail(
+      houseId,
+      runId,
+      currencyInput.error
+    );
+  }
+
+  const fxRate =
+    currencyInput.fxRate;
+
+  const memberOrder =
+    Array.from(
+      aggregateCents.keys()
+    );
+
+  const converted =
+    convertExpenseToBase({
+      foreign:
+        runCurrency !==
+        baseCurrency,
+      fxRate,
+      totalCents,
+      adjustmentCents: 0,
+      memberIds: memberOrder,
+      splitCents:
+        Object.fromEntries(
+          aggregateCents
+        ),
+      items: items.map(
+        (item) => ({
+          totalCents:
+            Math.round(
+              Number(
+                item.amount
+              ) * 100
+            ),
+          splitCents:
+            Object.fromEntries(
+              itemSplitRows
+                .filter(
+                  (row) =>
+                    row.groceryItemId ===
+                    item.id
+                )
+                .map(
+                  (row) => [
+                    row.memberId,
+                    row.cents,
+                  ]
+                )
+            ),
+        })
+      ),
+    });
+
+  if (!converted.ok) {
+    fail(
+      houseId,
+      runId,
+      converted.error
+    );
+  }
+
+  const baseTotalCents =
+    converted.baseTotalCents;
+
+  // grocery item id -> converted item
+  const baseItemById =
+    new Map(
+      items.map(
+        (item, index) => [
+          item.id,
+          converted.baseItems[
+            index
+          ],
+        ]
+      )
+    );
 
   // =========================================
   // CREATE ITEMIZED EXPENSE
@@ -628,7 +755,13 @@ export async function finishGroceryRun(
       category:
         "groceries",
       amount:
+        baseTotalCents / 100,
+      original_currency:
+        runCurrency,
+      original_amount:
         totalCents / 100,
+      fx_rate:
+        fxRate,
       paid_by:
         payerId,
       split_method:
@@ -681,6 +814,11 @@ export async function finishGroceryRun(
               item.quantity
             ),
           total_amount:
+            (baseItemById.get(
+              item.id
+            )?.totalCents ?? 0) /
+            100,
+          original_total_amount:
             Math.round(
               Number(
                 item.amount
@@ -760,7 +898,13 @@ export async function finishGroceryRun(
           member_id:
             row.memberId,
           amount_owed:
-            row.cents /
+            ((groceryItem
+              ? baseItemById.get(
+                  groceryItem.id
+                )?.splitCents[
+                  row.memberId
+                ]
+              : 0) ?? 0) /
             100,
         };
       }
@@ -818,14 +962,16 @@ export async function finishGroceryRun(
     ).map(
       ([
         memberId,
-        cents,
       ]) => ({
         expense_id:
           expenseId,
         member_id:
           memberId,
         amount_owed:
-          cents / 100,
+          (converted
+            .baseSplitCents[
+            memberId
+          ] ?? 0) / 100,
       })
     );
 
@@ -863,6 +1009,8 @@ export async function finishGroceryRun(
     .update({
       status:
         "completed",
+      fx_rate:
+        fxRate,
       expense_id:
         expenseId,
     })
@@ -901,7 +1049,11 @@ export async function finishGroceryRun(
       entity_id:
         expenseId,
       description:
-        `Created grocery expense "${fullRun.title}" from ${items.length} item${items.length === 1 ? "" : "s"}.`,
+        `Created grocery expense "${fullRun.title}" from ${items.length} item${items.length === 1 ? "" : "s"}${
+          runCurrency !== baseCurrency
+            ? ` (${runCurrency} ${(totalCents / 100).toFixed(2)} at rate ${fxRate})`
+            : ""
+        }.`,
       metadata: {
         isItemized:
           true,
@@ -1185,6 +1337,23 @@ export async function updateGroceryRun(
     formData.get("shoppingDate") ?? ""
   ).trim();
 
+  const currencyInput =
+    parseBillCurrency(
+      formData,
+      await getHouseCurrency(
+        supabase,
+        houseId
+      )
+    );
+
+  if (!currencyInput.ok) {
+    redirect(
+      `/house/${houseId}/groceries/${runId}/edit?error=${encodeURIComponent(
+        currencyInput.error
+      )}`
+    );
+  }
+
   const requestedMemberIds = [
     ...new Set(
       formData
@@ -1323,6 +1492,8 @@ export async function updateGroceryRun(
       title,
       shopping_date:
         shoppingDate,
+      currency:
+        currencyInput.currency,
     })
     .eq("id", runId)
     .eq("house_id", houseId);

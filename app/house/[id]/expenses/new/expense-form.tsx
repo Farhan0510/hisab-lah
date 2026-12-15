@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import {
+  currencySymbol,
+  formatMoney,
+} from "@/lib/currency";
+import CurrencyRateField from "../../currency-rate-field";
+import {
   useActionState,
   useMemo,
   useRef,
@@ -54,6 +59,8 @@ type ExpensePrefill = {
   title: string;
   category: string;
   amount: string;
+  currency?: string;
+  fxRate?: string;
   paidBy: string;
   splitMethod: SplitMethod;
   participantIds: string[];
@@ -78,16 +85,29 @@ const initialExpenseState = {
 };
 
 export default function ExpenseForm({
+  currency: baseCurrency,
   houseId,
   members,
   customCategories,
   prefill,
 }: {
+  currency: string;
   houseId: string;
   members: Member[];
   customCategories: CustomCategory[];
   prefill?: ExpensePrefill;
 }) {
+  const [currency, setCurrency] =
+    useState(
+      prefill?.currency ||
+        baseCurrency
+    );
+
+  const [fxRate, setFxRate] =
+    useState(
+      prefill?.fxRate || ""
+    );
+
   const [
     selectedMembers,
     setSelectedMembers,
@@ -1244,7 +1264,7 @@ onChange={(e) =>
 
             <div className="flex overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--background)] transition focus-within:border-[var(--accent)]">
               <span className="flex items-center border-r border-[var(--border)] px-4 text-sm text-[var(--text-muted)]">
-                RM
+                {currencySymbol(currency)}
               </span>
 
               <input
@@ -1275,6 +1295,21 @@ onChange={(e) =>
               />
             </div>
           </div>
+
+          {/* CURRENCY + EXCHANGE RATE */}
+
+          <CurrencyRateField
+            baseCurrency={baseCurrency}
+            currency={currency}
+            onCurrencyChange={setCurrency}
+            rate={fxRate}
+            onRateChange={setFxRate}
+            amount={
+              isItemized
+                ? itemizedExpenseTotal
+                : numericAmount
+            }
+          />
 
           {/* CATEGORY */}
 
@@ -1559,7 +1594,7 @@ onChange={(e) =>
             </div>
 
             <span className="shrink-0 text-xs font-semibold text-[var(--accent)]">
-              RM {itemizedExpenseTotal.toFixed(2)}
+              {formatMoney(itemizedExpenseTotal, currency)}
             </span>
           </div>
 
@@ -1692,7 +1727,7 @@ onChange={(e) =>
 
                       <div className="flex min-w-0 overflow-hidden rounded-[13px] border border-[var(--border)] bg-[var(--background)] focus-within:border-[var(--accent)]">
                         <span className="flex items-center border-r border-[var(--border)] px-3 text-xs text-[var(--text-muted)]">
-                          RM
+                          {currencySymbol(currency)}
                         </span>
 
                         <input
@@ -1722,15 +1757,14 @@ onChange={(e) =>
   </span>
 
   <span className="text-xs font-semibold text-[var(--text-primary)]">
-    RM{" "}
-    {(
+    {formatMoney((
       (Number(
         item.quantity
       ) || 0) *
       (Number(
         item.totalAmount
       ) || 0)
-    ).toFixed(2)}
+    ), currency)}
   </span>
 </div>
 
@@ -1837,7 +1871,7 @@ onChange={(e) =>
               </span>
 
               <span className="shrink-0 text-sm font-semibold">
-                RM {itemizedTotal.toFixed(2)}
+                {formatMoney(itemizedTotal, currency)}
               </span>
             </div>
 
@@ -1853,10 +1887,9 @@ onChange={(e) =>
                   {itemizedAdjustment > 0
                     ? "+"
                     : "-"}
-                  RM{" "}
-                  {Math.abs(
+                  {formatMoney(Math.abs(
                     itemizedAdjustment
-                  ).toFixed(2)}
+                  ), currency)}
                 </span>
               </div>
             )}
@@ -1874,7 +1907,7 @@ onChange={(e) =>
                 </div>
 
                 <p className="shrink-0 text-base font-semibold">
-                  RM {itemizedExpenseTotal.toFixed(2)}
+                  {formatMoney(itemizedExpenseTotal, currency)}
                 </p>
               </div>
             </div>
@@ -2071,7 +2104,7 @@ onChange={(e) =>
             ],
             [
               "exact",
-              "Exact RM",
+              `Exact ${currencySymbol(currency)}`,
             ],
             [
               "percentage",
@@ -2138,13 +2171,10 @@ onChange={(e) =>
                 numericAmount >
                 0 && (
                   <p className="shrink-0 text-sm font-semibold">
-                    RM{" "}
-                    {(
+                    {formatMoney((
                       numericAmount /
                       selectedMembers.length
-                    ).toFixed(
-                      2
-                    )}
+                    ), currency)}
                   </p>
                 )}
             </div>
@@ -2206,12 +2236,13 @@ onChange={(e) =>
                       value
                     )
                   }
-                  prefix="RM"
+                  prefix={currencySymbol(currency)}
                 />
               )
             )}
 
             <SplitSummary
+              currency={currency}
               label="Assigned"
               current={
                 exactTotal
@@ -2259,6 +2290,7 @@ onChange={(e) =>
             )}
 
             <SplitSummary
+              currency={currency}
               label="Total percentage"
               current={
                 percentageTotal
@@ -2449,7 +2481,10 @@ onChange={(e) =>
         {ocrResult.amount && (
           <OcrSuggestionRow
             label="Amount"
-            value={`RM ${ocrResult.amount}`}
+            value={formatMoney(
+              Number(ocrResult.amount),
+              currency
+            )}
           />
         )}
 
@@ -2679,11 +2714,13 @@ function SplitInputRow({
 }
 
 function SplitSummary({
+  currency,
   label,
   current,
   target,
   type,
 }: {
+  currency: string;
   label: string;
   current: number;
   target: number;
@@ -2721,9 +2758,7 @@ function SplitSummary({
         >
           {type ===
             "money"
-            ? `RM ${current.toFixed(
-              2
-            )}`
+            ? `${formatMoney(current, currency)}`
             : `${current.toFixed(
               2
             )}%`}
@@ -2735,9 +2770,7 @@ function SplitSummary({
           <p className="mt-2 text-xs text-[var(--warning)]">
             {type ===
               "money"
-              ? `Must equal RM ${target.toFixed(
-                2
-              )}`
+              ? `Must equal ${formatMoney(target, currency)}`
               : "Must equal 100%"}
           </p>
         )}

@@ -1,4 +1,8 @@
 import Link from "next/link";
+import {
+  currencySymbol,
+  formatMoney,
+} from "@/lib/currency";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -8,10 +12,8 @@ import {
   deleteGroceryRun,
 } from "./actions";
 import GroceryMemberSelector from "../grocery-member-selector";
+import FinishRateField from "./finish-rate-field";
 
-function money(amount: number) {
-  return `RM ${Number(amount).toFixed(2)}`;
-}
 
 function formatDate(date: string) {
   return new Intl.DateTimeFormat(
@@ -100,7 +102,7 @@ export default async function GroceryRunPage({
 
     supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", id)
       .single(),
 
@@ -127,7 +129,8 @@ export default async function GroceryRunPage({
         status,
         expense_id,
         created_by,
-        created_at
+        created_at,
+        currency
         `
       )
       .eq("id", runId)
@@ -183,6 +186,15 @@ export default async function GroceryRunPage({
   if (!house) {
     redirect("/dashboard");
   }
+
+  // Items are priced in the run's currency, which can differ
+  // from the house currency.
+  const money = (amount: number) =>
+    formatMoney(
+      amount,
+      run?.currency ||
+        house.base_currency
+    );
 
   const houseMembers =
     membersData ?? [];
@@ -673,7 +685,7 @@ export default async function GroceryRunPage({
                     htmlFor="amount"
                     className="text-xs font-medium text-[var(--text-muted)]"
                   >
-                    Line total (RM)
+                    Line total ({currencySymbol(run.currency || house.base_currency)})
                   </label>
 
                   <input
@@ -782,6 +794,18 @@ export default async function GroceryRunPage({
                     )
                   )}
                 </select>
+
+                {(run.currency ||
+                  house.base_currency) !==
+                  house.base_currency && (
+                  <FinishRateField
+                    baseCurrency={
+                      house.base_currency
+                    }
+                    runCurrency={run.currency}
+                    total={total}
+                  />
+                )}
 
                 <div className="mt-4 rounded-[14px] bg-[var(--surface-raised)] px-3.5 py-3">
                   <div className="flex items-center justify-between gap-3">

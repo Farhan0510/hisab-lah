@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatMoney } from "@/lib/currency";
 import { signAvatarUrls } from "@/lib/signed-urls";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
@@ -127,7 +128,8 @@ export default async function DashboardPage({
             id,
             name,
             created_by,
-            created_at
+            created_at,
+            base_currency
             `
           )
           .in("id", houseIds)
@@ -138,6 +140,7 @@ export default async function DashboardPage({
                 name: string;
                 created_by: string;
                 created_at: string;
+                base_currency: string;
               }[]
           )
       : Promise.resolve([]),
@@ -505,13 +508,17 @@ export default async function DashboardPage({
   }}
 >
   {balance > 0
-    ? `You are owed RM ${Math.abs(
-        balance
-      ).toFixed(2)}`
+    ? `You are owed ${formatMoney(
+        balance,
+        house.base_currency,
+        { absolute: true }
+      )}`
     : balance < 0
-    ? `You owe RM ${Math.abs(
-        balance
-      ).toFixed(2)}`
+    ? `You owe ${formatMoney(
+        balance,
+        house.base_currency,
+        { absolute: true }
+      )}`
     : "Settled up"}
 </p>
                       </div>

@@ -1,12 +1,13 @@
 import Link from "next/link";
+import {
+  currencySymbol,
+  formatMoney,
+} from "@/lib/currency";
 import { separateEmbeddedSplits } from "@/lib/expense-splits";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "../bottom-nav";
 
-function money(amount: number) {
-  return `RM ${Number(amount).toFixed(2)}`;
-}
 
 function builtInCategoryLabel(category: string) {
   const labels: Record<string, string> = {
@@ -240,7 +241,7 @@ export default async function InsightsPage({
 
     supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", id)
       .single(),
 
@@ -353,6 +354,9 @@ export default async function InsightsPage({
   if (!house) {
     redirect("/dashboard");
   }
+
+  const money = (amount: number) =>
+    formatMoney(amount, house.base_currency);
 
   // =========================================
   // MEMBERS + MEMBERSHIP
@@ -907,7 +911,9 @@ categoryTotals[
                         }`}
                       >
                         {item.total > 0
-                          ? `RM${Math.round(
+                          ? `${currencySymbol(
+                              house.base_currency
+                            )}${Math.round(
                               item.total
                             )}`
                           : "—"}

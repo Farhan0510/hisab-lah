@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatMoney } from "@/lib/currency";
 import { signPrivateUrls } from "@/lib/signed-urls";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
@@ -11,9 +12,6 @@ function providerLabel(provider: string) {
   return "Other";
 }
 
-function money(amount: number) {
-  return `RM ${Math.abs(amount).toFixed(2)}`;
-}
 
 function initials(name: string) {
   return String(name)
@@ -77,7 +75,7 @@ export default async function PayMemberPage({
 
     supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", id)
       .single(),
 
@@ -116,6 +114,9 @@ export default async function PayMemberPage({
   if (!house) {
     redirect("/dashboard");
   }
+
+  const money = (amount: number) =>
+    formatMoney(amount, house.base_currency, { absolute: true });
 
   const members = membersData ?? [];
 

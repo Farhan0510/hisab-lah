@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { formatMoney } from "@/lib/currency";
 import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit";
 
@@ -26,7 +27,7 @@ export async function deleteExpense(
 
   const { data: house } = await supabase
     .from("houses")
-    .select("id, created_by")
+    .select("id, created_by, base_currency")
     .eq("id", houseId)
     .single();
 
@@ -35,6 +36,8 @@ export async function deleteExpense(
       error: "House not found.",
     };
   }
+
+  const currency = house.base_currency;
 
   // =========================================
   // EXPENSE
@@ -127,9 +130,7 @@ export async function deleteExpense(
     action: "delete",
     entityType: "expense",
     entityId: expenseId,
-    description: `Deleted expense "${expense.title}" for RM ${Number(
-      expense.amount
-    ).toFixed(2)}.`,
+    description: `Deleted expense "${expense.title}" for ${formatMoney(Number(expense.amount), currency)}.`,
     metadata: {
       title: expense.title,
       amount: Number(

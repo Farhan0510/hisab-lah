@@ -104,7 +104,7 @@ export async function GET(
   const { data: house } =
     await supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", houseId)
       .single();
 
@@ -118,6 +118,9 @@ export async function GET(
       }
     );
   }
+
+  const baseCurrency =
+    house.base_currency;
 
   // =========================================
   // VERIFY LINKED MEMBER
@@ -252,7 +255,7 @@ export async function GET(
   "Payment ID",
   "From",
   "To",
-  "Amount (RM)",
+  `Amount (${baseCurrency})`,
   "Payment Date",
   "Status",
   "Notes",
@@ -386,7 +389,7 @@ export async function GET(
         "Expense ID",
         "Expense",
         "Roommate",
-        "Amount Owed (RM)",
+        `Amount Owed (${baseCurrency})`,
         "Created At",
       ],
       splits.map(
@@ -427,7 +430,7 @@ export async function GET(
       error: expensesError,
     } = await supabase
       .from("expenses")
-      .select("id, title")
+      .select("id, title, original_currency")
       .eq("house_id", houseId);
 
     if (expensesError) {
@@ -457,6 +460,7 @@ export async function GET(
       name: string;
       quantity: number;
       total_amount: number;
+      original_total_amount: number | null;
       sort_order: number;
       created_at: string;
     }[] = [];
@@ -474,6 +478,7 @@ export async function GET(
           name,
           quantity,
           total_amount,
+          original_total_amount,
           sort_order,
           created_at
           `
@@ -509,6 +514,16 @@ export async function GET(
         )
       );
 
+    const currencyMap =
+      new Map(
+        expenses.map(
+          (expense) => [
+            expense.id,
+            expense.original_currency,
+          ]
+        )
+      );
+
     csv = makeCsv(
       [
         "Item ID",
@@ -516,7 +531,9 @@ export async function GET(
         "Expense",
         "Item Name",
         "Quantity",
-        "Item Total (RM)",
+        `Item Total (${baseCurrency})`,
+        "Original Currency",
+        "Original Item Total",
         "Sort Order",
         "Created At",
       ],
@@ -534,6 +551,15 @@ export async function GET(
 
           Number(
             item.total_amount
+          ).toFixed(2),
+
+          currencyMap.get(
+            item.expense_id
+          ) || baseCurrency,
+
+          Number(
+            item.original_total_amount ??
+              item.total_amount
           ).toFixed(2),
 
           item.sort_order,
@@ -701,7 +727,7 @@ export async function GET(
         "Expense",
         "Item",
         "Roommate",
-        "Amount Owed (RM)",
+        `Amount Owed (${baseCurrency})`,
         "Created At",
       ],
       itemSplits.map(
@@ -760,6 +786,7 @@ export async function GET(
         title,
         category,
         amount,
+        currency,
         paid_by,
         frequency,
         next_due_date,
@@ -795,7 +822,8 @@ export async function GET(
         "Recurring Bill ID",
         "Title",
         "Category",
-        "Amount (RM)",
+        "Amount",
+        "Currency",
         "Paid By",
         "Frequency",
         "Next Due Date",
@@ -814,6 +842,9 @@ export async function GET(
           Number(
             bill.amount
           ).toFixed(2),
+
+          bill.currency ||
+            baseCurrency,
 
           memberMap.get(
             bill.paid_by

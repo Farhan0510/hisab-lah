@@ -1,11 +1,9 @@
 import Link from "next/link";
+import { formatMoney } from "@/lib/currency";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "../bottom-nav";
 
-function money(amount: number) {
-  return `RM ${Number(amount).toFixed(2)}`;
-}
 
 function formatDate(date: string) {
   return new Intl.DateTimeFormat("en-MY", {
@@ -22,6 +20,7 @@ type GroceryRun = {
   status: "draft" | "completed";
   expense_id: string | null;
   created_at: string;
+  currency: string;
 };
 
 type GroceryItem = {
@@ -80,7 +79,7 @@ export default async function GroceriesPage({
 
     supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", id)
       .single(),
 
@@ -99,6 +98,7 @@ export default async function GroceriesPage({
         status,
         expense_id,
         created_at,
+        currency,
         grocery_items (
           id,
           grocery_run_id,
@@ -134,6 +134,9 @@ export default async function GroceriesPage({
   if (!house) {
     redirect("/dashboard");
   }
+
+  const money = (amount: number) =>
+    formatMoney(amount, house.base_currency);
 
   // =========================================
   // MEMBERSHIP
@@ -483,7 +486,11 @@ export default async function GroceriesPage({
                               "tabular-nums",
                           }}
                         >
-                          {money(stats.total)}
+                          {formatMoney(
+                            stats.total,
+                            run.currency ||
+                              house.base_currency
+                          )}
                         </p>
 
                         <span className="mt-1 block text-[var(--accent)]">

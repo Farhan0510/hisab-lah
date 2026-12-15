@@ -1,11 +1,9 @@
 import Link from "next/link";
+import { formatMoney } from "@/lib/currency";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "../bottom-nav";
 
-function money(amount: number) {
-  return `RM ${Number(amount).toFixed(2)}`;
-}
 
 function frequencyLabel(value: string) {
   if (value === "weekly") return "Weekly";
@@ -73,7 +71,7 @@ export default async function RecurringBillsPage({
     supabase
       .from("houses")
       .select(
-        "id, name, created_by"
+        "id, name, created_by, base_currency"
       )
       .eq("id", id)
       .single(),
@@ -109,6 +107,7 @@ export default async function RecurringBillsPage({
         title,
         category,
         amount,
+        currency,
         paid_by,
         frequency,
         next_due_date,
@@ -139,6 +138,7 @@ export default async function RecurringBillsPage({
   if (!house) {
     redirect("/dashboard");
   }
+
 
   // =========================================
   // MEMBERS
@@ -223,12 +223,39 @@ export default async function RecurringBillsPage({
       (bill) => !bill.is_active
     );
 
-  const totalActiveAmount =
-    activeBills.reduce(
-      (total, bill) =>
-        total +
-        Number(bill.amount),
-      0
+  // Bills can be in different currencies, so totals are kept
+  // per currency and never added across currencies.
+  const activeTotals: Record<
+    string,
+    number
+  > = {};
+
+  for (const bill of activeBills) {
+    const code =
+      bill.currency ||
+      house.base_currency;
+
+    activeTotals[code] =
+      (activeTotals[code] || 0) +
+      Number(bill.amount);
+  }
+
+  const totalActiveAmountLabel =
+    Object.entries(activeTotals)
+      .sort(([a], [b]) =>
+        a === house.base_currency
+          ? -1
+          : b === house.base_currency
+          ? 1
+          : a.localeCompare(b)
+      )
+      .map(([code, total]) =>
+        formatMoney(total, code)
+      )
+      .join(" + ") ||
+    formatMoney(
+      0,
+      house.base_currency
     );
 
   const today =
@@ -311,9 +338,7 @@ export default async function RecurringBillsPage({
                     "tabular-nums",
                 }}
               >
-                {money(
-                  totalActiveAmount
-                )}
+                {totalActiveAmountLabel}
               </p>
             </div>
           </div>
@@ -505,10 +530,12 @@ export default async function RecurringBillsPage({
                               "tabular-nums",
                           }}
                         >
-                          {money(
+                          {formatMoney(
                             Number(
                               bill.amount
-                            )
+                            ),
+                            bill.currency ||
+                              house.base_currency
                           )}
                         </p>
 
@@ -592,10 +619,12 @@ export default async function RecurringBillsPage({
                     </div>
 
                     <p className="shrink-0 text-sm font-semibold">
-                      {money(
+                      {formatMoney(
                         Number(
                           bill.amount
-                        )
+                        ),
+                        bill.currency ||
+                          house.base_currency
                       )}
                     </p>
 

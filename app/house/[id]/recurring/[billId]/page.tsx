@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatMoney } from "@/lib/currency";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import BottomNav from "../../bottom-nav";
@@ -6,9 +7,6 @@ import {
   createExpenseFromRecurringBill,
 } from "./edit/actions";
 
-function money(amount: number) {
-  return `RM ${Number(amount).toFixed(2)}`;
-}
 
 function frequencyLabel(value: string) {
   if (value === "weekly") return "Every week";
@@ -58,7 +56,7 @@ export default async function RecurringBillDetailPage({
 
     supabase
       .from("houses")
-      .select("id, name, created_by")
+      .select("id, name, created_by, base_currency")
       .eq("id", id)
       .single(),
 
@@ -85,6 +83,7 @@ export default async function RecurringBillDetailPage({
         title,
         category,
         amount,
+        currency,
         paid_by,
         frequency,
         next_due_date,
@@ -116,6 +115,7 @@ export default async function RecurringBillDetailPage({
   if (!house) {
     redirect("/dashboard");
   }
+
 
   // =========================================
   // MEMBERS
@@ -365,7 +365,10 @@ export default async function RecurringBillDetailPage({
                 "tabular-nums",
             }}
           >
-            {money(Number(bill.amount))}
+            {formatMoney(
+              Number(bill.amount),
+              bill.currency || house.base_currency
+            )}
           </p>
 
           <div className="mt-5 border-t border-[var(--border)] pt-4">
@@ -470,10 +473,12 @@ export default async function RecurringBillDetailPage({
                   bill.split_method ===
                   "exact"
                 ) {
-                  valueLabel = money(
+                  valueLabel = formatMoney(
                     Number(
                       row.split_value
-                    )
+                    ),
+                    bill.currency ||
+                      house.base_currency
                   );
                 }
 
@@ -560,11 +565,18 @@ export default async function RecurringBillDetailPage({
     type="submit"
     className="w-full rounded-[14px] bg-[var(--accent)] py-3.5 text-center text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
   >
-    Create expense now
+    {(bill.currency || house.base_currency) !==
+    house.base_currency
+      ? "Review rate & create expense"
+      : "Create expense now"}
   </button>
 </form>
 
 <p className="px-2 text-center text-[11px] leading-5 text-[var(--text-muted)]">
+  {(bill.currency || house.base_currency) !==
+  house.base_currency
+    ? `This bill is in ${bill.currency}. You'll confirm today's exchange rate before the expense is created. `
+    : ""}
   Creates the expense for{" "}
   {formatDate(
     bill.next_due_date

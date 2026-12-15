@@ -1,4 +1,8 @@
 import Link from "next/link";
+import CurrencyBadge, {
+  isForeignCurrency,
+} from "./currency-badge";
+import { formatMoney } from "@/lib/currency";
 import { signAvatarUrls } from "@/lib/signed-urls";
 import { createClient } from "@/lib/supabase/server";
 import { separateEmbeddedSplits } from "@/lib/expense-splits";
@@ -29,15 +33,6 @@ function builtInCategoryEmoji(category: string) {
   return icons[category] || null;
 }
 
-function money(amount: number) {
-  const absolute = Math.abs(amount).toFixed(2);
-
-  if (amount < 0) {
-    return `-RM ${absolute}`;
-  }
-
-  return `RM ${absolute}`;
-}
 
 function initials(name: string) {
   const parts = name
@@ -229,7 +224,7 @@ export default async function HousePage({
 
     supabase
       .from("houses")
-      .select("id, name")
+      .select("id, name, base_currency")
       .eq("id", id)
       .single(),
 
@@ -255,6 +250,7 @@ export default async function HousePage({
         receipt_url,
         created_at,
         created_by,
+        original_currency,
         expense_splits (
           expense_id,
           member_id,
@@ -313,6 +309,7 @@ export default async function HousePage({
         title,
         category,
         amount,
+        currency,
         next_due_date,
         is_active
         `
@@ -357,6 +354,9 @@ export default async function HousePage({
       </main>
     );
   }
+
+  const money = (amount: number) =>
+    formatMoney(amount, house.base_currency);
 
   // =========================================
   // MEMBERS
@@ -893,9 +893,8 @@ const confirmedSettlements =
                       "tabular-nums",
                   }}
                 >
-                  RM{" "}
-                  {monthlySpending.toFixed(
-                    2
+                  {money(
+                    monthlySpending
                   )}
                 </p>
               </div>
@@ -1140,11 +1139,12 @@ const confirmedSettlements =
                         </div>
 
                         <p className="shrink-0 text-sm font-semibold">
-                          RM{" "}
-                          {Number(
-                            bill.amount
-                          ).toFixed(
-                            2
+                          {formatMoney(
+                            Number(
+                              bill.amount
+                            ),
+                            bill.currency ||
+                              house.base_currency
                           )}
                         </p>
                       </Link>
@@ -1472,9 +1472,8 @@ const confirmedSettlements =
                       "tabular-nums",
                   }}
                 >
-                  RM{" "}
-                  {monthlySpending.toFixed(
-                    2
+                  {money(
+                    monthlySpending
                   )}
                 </p>
               </div>
@@ -1591,6 +1590,16 @@ const confirmedSettlements =
                               expense.amount
                             )
                           )}
+                        {isForeignCurrency(
+                          expense.original_currency,
+                          house.base_currency
+                        ) && (
+                          <CurrencyBadge
+                            code={
+                              expense.original_currency
+                            }
+                          />
+                        )}
                         </p>
                       </div>
 

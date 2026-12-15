@@ -16,6 +16,14 @@
 - Security: members can no longer move their membership to another house, change their role or relink user_id (`20261211_lock_house_member_updates.sql` trigger + tightened own-row policy).
 
 ### Added
+- Expense detail shows the original amount, currency and the saved exchange rate when they differ from the house currency; a small currency badge appears next to amounts in the expense list and home screen only for such expenses.
+- CSV/ZIP exports include `Original Currency`, `Original Amount` and `FX Rate` next to the base amount (expenses), original item totals (expense items), and a `Currency` column for recurring bills and grocery items; amount headers now name the house currency instead of "(RM)".
+- Grocery runs have a currency (chosen when creating or editing a draft run). Finishing a run in another currency asks for the exchange rate (auto-filled, overridable) and creates the itemized expense in the house currency, keeping the original currency, amounts and rate; per-item and per-roommate shares are converted with exact cent allocation.
+- Recurring bills have their own currency. Creating an expense from a bill in another currency sends you to the expense form to confirm that day's exchange rate (auto-filled, overridable) instead of creating it silently; recurring totals are shown per currency and never added across currencies.
+- Multi-currency expenses: the expense create/edit forms have a currency picker and an exchange-rate field (auto-filled from `/api/fx-rate`, overridable, required when the lookup fails) with a live converted preview. Splits, items and the expense amount are stored in the house currency; the original currency, amount and rate are kept. Editing keeps the stored rate, so old expenses are never re-rated; a total that converts to 0.00 is rejected while 0.00 item shares are allowed (`lib/expense-currency.ts`).
+- House base currency: chosen when creating a house (default MYR) and changeable by the owner in Settings only while the house has no expenses, payments, recurring bills or grocery runs (checked in the action and enforced by a DB trigger).
+- `/api/fx-rate` (auth-gated, `fx_rate` rate-limit bucket) backed by `lib/fx.ts`: server-side open.er-api.com lookup cached ~12h, any supported pair derived from one USD table; `lib/fx-client.ts` and `lib/fx-convert.ts` helpers (largest-remainder cent allocation).
+- `lib/currency.ts`: single currency config list (MYR, BDT, INR) and deterministic `formatMoney`/`formatAmount` (explicit symbols, Latin digits, western or lakh grouping; no Intl, so no hydration drift).
 - `supabase/scripts/rate_limits_staging.sql`: lower limits, view live counters, reset and restore defaults for testing rate limits on staging.
 - `supabase/migrations/20261210_perf_indexes.sql`: indexes on audit_logs(house_id, created_at), expense_comments(expense_id, created_at), recurring_bills(house_id, next_due_date), expenses(house_id, expense_date, created_at).
 - Loading skeletons (`loading.tsx`) for the dashboard and house routes, so navigation responds instantly and dynamic routes can prefetch.
@@ -27,6 +35,7 @@
 - CHANGELOG.md.
 
 ### Changed
+- Every on-screen amount, form label, validation message and audit entry now uses the house base currency via `formatMoney` instead of a hardcoded "RM" (no behaviour change for MYR houses; amounts of 1,000 and up now show thousands separators, e.g. RM 1,234.56). CSV/ZIP export headers follow in a later step.
 - Rate-limit messages read "Too many receipt scans. Try again in N min."; blocked OCR requests are logged server-side.
 - Receipt OCR client/parser and image preparation are imported only when a receipt is picked in the new-expense form.
 - Google sign-in loads supabase-js on demand (warmed on hover/focus): /login and /signup first-load JS 200 KB → 136 KB gz.
@@ -42,3 +51,6 @@
 
 ### Removed
 - Unused Next.js starter SVGs from `public/`.
+
+## Planned
+- Payment methods for BDT/INR houses: add bKash and UPI providers (the `member_payment_methods.provider` check currently allows only duitnow, maybank, tng, other) and their labels on the pay page.
