@@ -346,7 +346,7 @@ export default function RecurringBillEditForm({
               {currency !==
                 baseCurrency && (
                 <p className="mt-2 text-[11px] text-[var(--text-muted)]">
-                  Each time an expense is created from this bill you'll confirm that day's exchange rate to {baseCurrency}.
+                  Each time an expense is created from this bill you&apos;ll confirm that day&apos;s exchange rate to {baseCurrency}.
                 </p>
               )}
             </div>

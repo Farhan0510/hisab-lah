@@ -962,7 +962,6 @@ export async function finishGroceryRun(
     ).map(
       ([
         memberId,
-        cents,
       ]) => ({
         expense_id:
           expenseId,

@@ -66,11 +66,21 @@ export default function CurrencyRateField({
   const foreign =
     currency !== baseCurrency;
 
+  const needsInitialFetch =
+    foreign &&
+    !rate &&
+    !(
+      initial &&
+      initial.currency === currency
+    );
+
   const [status, setStatus] =
     useState<Status>(
-      foreign &&
-        initial &&
-        initial.currency === currency
+      needsInitialFetch
+        ? "loading"
+        : foreign &&
+          initial &&
+          initial.currency === currency
         ? "manual"
         : "idle"
     );
@@ -83,18 +93,16 @@ export default function CurrencyRateField({
 
   const requestId = useRef(0);
 
-  const load = useCallback(
-    async (from: string) => {
-      const id = ++requestId.current;
-
-      setStatus("loading");
-      setMessage(null);
-
-      const result = await fetchFxRate(
-        from,
-        baseCurrency
-      );
-
+  // Applies a lookup result. Only ever called after a request
+  // resolves (or from an event handler), never synchronously
+  // from an effect.
+  const applyResult = useCallback(
+    (
+      id: number,
+      result: Awaited<
+        ReturnType<typeof fetchFxRate>
+      >
+    ) => {
       if (id !== requestId.current) {
         return;
       }
@@ -103,26 +111,43 @@ export default function CurrencyRateField({
         onRateChange(String(result.rate));
         setAsOf(result.asOf);
         setStatus("auto");
+        setMessage(null);
       } else {
         onRateChange("");
         setMessage(result.error);
         setStatus("error");
       }
     },
-    [baseCurrency, onRateChange]
+    [onRateChange]
   );
 
-  // Runs when the user switches currency.
-  const previous = useRef(currency);
+  const fetchRate = useCallback(
+    async (from: string) => {
+      const id = ++requestId.current;
 
-  useEffect(() => {
-    if (previous.current === currency) {
-      return;
-    }
+      applyResult(
+        id,
+        await fetchFxRate(
+          from,
+          baseCurrency
+        )
+      );
+    },
+    [applyResult, baseCurrency]
+  );
 
-    previous.current = currency;
+  function refresh(from: string) {
+    setStatus("loading");
+    setMessage(null);
+    void fetchRate(from);
+  }
 
-    if (currency === baseCurrency) {
+  function handleCurrencyChange(
+    next: string
+  ) {
+    onCurrencyChange(next);
+
+    if (next === baseCurrency) {
       requestId.current++;
       onRateChange("");
       setStatus("idle");
@@ -132,7 +157,7 @@ export default function CurrencyRateField({
 
     if (
       initial &&
-      initial.currency === currency
+      initial.currency === next
     ) {
       requestId.current++;
       onRateChange(initial.rate);
@@ -141,18 +166,12 @@ export default function CurrencyRateField({
       return;
     }
 
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load(currency);
-  }, [
-    currency,
-    baseCurrency,
-    initial,
-    load,
-    onRateChange,
-  ]);
+    onRateChange("");
+    refresh(next);
+  }
 
-  // First render with a foreign currency and no stored rate
-  // (e.g. a duplicated expense): fetch a fresh rate once.
+  // First render in a foreign currency with no stored rate
+  // (e.g. a duplicated expense or a recurring bill): fetch once.
   const didInitialLoad = useRef(false);
 
   useEffect(() => {
@@ -162,17 +181,22 @@ export default function CurrencyRateField({
 
     didInitialLoad.current = true;
 
-    if (
-      foreign &&
-      !rate &&
-      !(
-        initial &&
-        initial.currency === currency
-      )
-    ) {
-      void load(currency);
+    if (needsInitialFetch) {
+      const id = ++requestId.current;
+
+      void fetchFxRate(
+        currency,
+        baseCurrency
+      ).then((result) =>
+        applyResult(id, result)
+      );
     }
-  }, [foreign, rate, initial, currency, load]);
+  }, [
+    needsInitialFetch,
+    currency,
+    baseCurrency,
+    applyResult,
+  ]);
 
   const numericRate = Number(rate);
 
@@ -208,7 +232,7 @@ export default function CurrencyRateField({
           name={currencyFieldName}
           value={currency}
           onChange={(event) =>
-            onCurrencyChange(
+            handleCurrencyChange(
               event.target.value
             )
           }
@@ -268,7 +292,7 @@ export default function CurrencyRateField({
             <button
               type="button"
               onClick={() =>
-                void load(currency)
+                refresh(currency)
               }
               disabled={
                 status === "loading"

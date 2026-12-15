@@ -209,7 +209,7 @@ export default async function EditGroceryRunPage({
             </select>
 
             <p className="mt-2 text-[11px] text-[var(--text-muted)]">
-              Item prices are entered in this currency. If it differs from the house currency you'll confirm the exchange rate when you finish the run.
+              Item prices are entered in this currency. If it differs from the house currency you&apos;ll confirm the exchange rate when you finish the run.
             </p>
           </div>
 

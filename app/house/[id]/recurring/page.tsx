@@ -139,8 +139,6 @@ export default async function RecurringBillsPage({
     redirect("/dashboard");
   }
 
-  const money = (amount: number) =>
-    formatMoney(amount, house.base_currency);
 
   // =========================================
   // MEMBERS
