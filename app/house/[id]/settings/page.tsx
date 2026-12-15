@@ -11,6 +11,7 @@ import PasswordForm from "./password-form";
 import RoommateControls from "./roommate-controls";
 import HouseNameForm from "./house-name-form";
 import HouseCurrencyForm from "./house-currency-form";
+import SimplifyDebtsForm from "./simplify-debts-form";
 import { getCurrency } from "@/lib/currency";
 import AvatarForm from "./avatar-form";
 import HouseDangerZone from "./house-danger-zone";
@@ -106,6 +107,7 @@ export default async function SettingsPage({
     },
     { data: house },
     { data: membersData },
+    { count: confirmedPaymentCount },
   ] = await Promise.all([
     supabase.auth.getUser(),
 
@@ -117,7 +119,8 @@ export default async function SettingsPage({
         name,
         invite_code,
         created_by,
-        base_currency
+        base_currency,
+        simplify_debts
         `
       )
       .eq("id", id)
@@ -136,6 +139,12 @@ export default async function SettingsPage({
       )
       .eq("house_id", id)
       .order("created_at"),
+
+    supabase
+      .from("settlements")
+      .select("id", { count: "exact", head: true })
+      .eq("house_id", id)
+      .eq("status", "confirmed"),
   ]);
 
   if (!user) {
@@ -686,6 +695,30 @@ if (profile?.avatar_url) {
             ) : (
               <p className="mt-3 text-xs text-[var(--text-muted)]">
                 Only the house owner can change the house currency.
+              </p>
+            )}
+          </div>
+
+          <div className="mt-3 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <p className="text-sm font-medium">
+              Simplify debts
+            </p>
+
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Off: you pay back exactly who paid for you. On: debts are rearranged across the house so fewer payments are needed.
+            </p>
+
+            {isOwner ? (
+              <div className="mt-4">
+                <SimplifyDebtsForm
+                  houseId={id}
+                  simplifyDebts={Boolean(house.simplify_debts)}
+                  hasConfirmedPayments={(confirmedPaymentCount ?? 0) > 0}
+                />
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-[var(--text-muted)]">
+                {house.simplify_debts ? "Currently on." : "Currently off."} Only the house owner can change this.
               </p>
             )}
           </div>

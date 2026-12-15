@@ -293,3 +293,106 @@ export async function updateHouseBaseCurrency(
     success: "House currency updated.",
   };
 }
+
+/*
+ * Owner-only. Off (default): "Who owes who" shows direct debts between
+ * each pair of roommates. On: debts are simplified across the whole
+ * house. Per-person net totals are identical either way. RLS only
+ * lets the owner update houses; the check here gives a clear message.
+ */
+export async function updateSimplifyDebts(
+  houseId: string,
+  previousState: HouseNameActionState,
+  formData: FormData
+): Promise<HouseNameActionState> {
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const simplify =
+    formData.get("simplifyDebts") === "on";
+
+  const { data: house } = await supabase
+    .from("houses")
+    .select("id, created_by, simplify_debts")
+    .eq("id", houseId)
+    .single();
+
+  if (!house) {
+    return {
+      error: "House not found.",
+      success: null,
+    };
+  }
+
+  if (house.created_by !== user.id) {
+    return {
+      error:
+        "Only the house owner can change how debts are shown.",
+      success: null,
+    };
+  }
+
+  if (house.simplify_debts === simplify) {
+    return {
+      error: null,
+      success: "No change.",
+    };
+  }
+
+  const { error } = await supabase
+    .from("houses")
+    .update({ simplify_debts: simplify })
+    .eq("id", houseId);
+
+  if (error) {
+    return {
+      error:
+        error.message ||
+        "Could not update the debt setting.",
+      success: null,
+    };
+  }
+
+  await writeAuditLog({
+    supabase,
+    houseId,
+    userId: user.id,
+    action: "update",
+    entityType: "house",
+    entityId: houseId,
+    description: simplify
+      ? "Turned on simplified debts."
+      : "Turned off simplified debts (showing direct debts).",
+    metadata: {
+      beforeSimplifyDebts:
+        house.simplify_debts,
+      afterSimplifyDebts: simplify,
+    },
+  });
+
+  for (const path of [
+    "",
+    "/settings",
+    "/balances",
+    "/settlements/new",
+    "/activity",
+  ]) {
+    revalidatePath(
+      `/house/${houseId}${path}`
+    );
+  }
+
+  return {
+    error: null,
+    success: simplify
+      ? "Debts are now simplified across the house."
+      : "Debts are now shown directly between roommates.",
+  };
+}
