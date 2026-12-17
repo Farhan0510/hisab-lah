@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { addMember } from "./actions";
+import SubmitButton from "@/components/submit-button";
 
 export default function AddMemberForm({
   houseId,
@@ -104,12 +105,12 @@ export default function AddMemberForm({
             Cancel
           </button>
 
-          <button
-            type="submit"
+          <SubmitButton
             className="rounded-[13px] bg-[var(--accent)] py-2.5 text-xs font-semibold text-[#0b0d10] transition active:scale-[0.99]"
+            pendingText="Adding..."
           >
             Add roommate
-          </button>
+          </SubmitButton>
         </div>
       </form>
     </div>

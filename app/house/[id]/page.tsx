@@ -15,6 +15,7 @@ import {
 import {
   computeDebts,
 } from "@/lib/balances";
+import SubmitButton from "@/components/submit-button";
 
 function builtInCategoryEmoji(category: string) {
   const icons: Record<string, string> = {
@@ -1155,12 +1156,12 @@ const confirmedSettlements =
   }}
   className="shrink-0 pr-3"
 >
-  <button
-    type="submit"
+  <SubmitButton
     className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[10px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
+    pendingText="Hiding..."
   >
     Remind later
-  </button>
+  </SubmitButton>
 </form>
                     </div>
                   );
@@ -1231,12 +1232,12 @@ const confirmedSettlements =
   }}
   className="shrink-0 pr-3"
 >
-  <button
-    type="submit"
+  <SubmitButton
     className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[10px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
+    pendingText="Hiding..."
   >
     Remind later
-  </button>
+  </SubmitButton>
 </form>
                     </div>
                   );
@@ -1309,12 +1310,12 @@ const confirmedSettlements =
   }}
   className="shrink-0 pr-3"
 >
-  <button
-    type="submit"
+  <SubmitButton
     className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-1.5 text-[10px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
+    pendingText="Hiding..."
   >
     Remind later
-  </button>
+  </SubmitButton>
 </form>
                     </div>
                   );

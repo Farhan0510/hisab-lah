@@ -6,6 +6,7 @@ import {
   CURRENCIES,
   DEFAULT_CURRENCY,
 } from "@/lib/currency";
+import SubmitButton from "@/components/submit-button";
 
 export default function CreateHouseForm() {
   const [showForm, setShowForm] = useState(false);
@@ -81,12 +82,12 @@ export default function CreateHouseForm() {
           Cancel
         </button>
 
-        <button
-          type="submit"
+        <SubmitButton
           className="rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
+          pendingText="Creating..."
         >
           Create house
-        </button>
+        </SubmitButton>
       </div>
     </form>
   );

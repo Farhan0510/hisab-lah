@@ -12,6 +12,7 @@ import CommentForm from "./comment-form";
 import {
   deleteExpenseComment,
 } from "./comment-actions";
+import SubmitButton from "@/components/submit-button";
 
 
 
@@ -1082,12 +1083,12 @@ for (const member of members) {
                       );
                     }}
                   >
-                    <button
-                      type="submit"
+                    <SubmitButton
                       className="text-xs font-medium text-[var(--danger)]"
+                      pendingText="Deleting..."
                     >
                       Delete
-                    </button>
+                    </SubmitButton>
                   </form>
                 )}
               </div>

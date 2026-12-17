@@ -11,6 +11,7 @@ import {
 import GroceryMemberSelector from "../grocery-member-selector";
 
 import ReceiptImportPrefill from "./receipt-import-prefill";
+import SubmitButton from "@/components/submit-button";
 
 function malaysiaDateInputValue() {
   const parts =
@@ -339,12 +340,12 @@ export default async function NewGroceryRunPage({
           {/* ACTIONS */}
 
           <div className="space-y-2.5">
-            <button
-              type="submit"
+            <SubmitButton
               className="w-full rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
+              pendingText="Creating..."
             >
               Create grocery run
-            </button>
+            </SubmitButton>
 
             <Link
               href={`/house/${id}/groceries`}

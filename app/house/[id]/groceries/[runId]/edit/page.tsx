@@ -6,6 +6,7 @@ import GroceryMemberSelector from "../../grocery-member-selector";
 import {
   updateGroceryRun,
 } from "../actions";
+import SubmitButton from "@/components/submit-button";
 
 export default async function EditGroceryRunPage({
   params,
@@ -280,12 +281,12 @@ export default async function EditGroceryRunPage({
             </div>
           </section>
 
-          <button
-            type="submit"
+          <SubmitButton
             className="w-full rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10]"
+            pendingText="Saving..."
           >
             Save grocery run
-          </button>
+          </SubmitButton>
         </form>
       </div>
     </main>

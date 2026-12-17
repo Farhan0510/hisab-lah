@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requestPasswordReset } from "./actions";
+import SubmitButton from "@/components/submit-button";
 
 export default async function ForgotPasswordPage({
   searchParams,
@@ -80,12 +81,12 @@ export default async function ForgotPasswordPage({
             />
           </div>
 
-          <button
-            type="submit"
+          <SubmitButton
             className="w-full rounded-[14px] bg-[var(--accent)] px-4 py-3.5 text-sm font-semibold text-[#0b0c0e] transition active:scale-[0.99]"
+            pendingText="Sending..."
           >
             Send reset link
-          </button>
+          </SubmitButton>
         </form>
       </div>
     </main>

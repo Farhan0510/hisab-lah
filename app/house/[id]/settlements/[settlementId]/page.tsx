@@ -8,6 +8,7 @@ import {
   confirmSettlement,
   rejectSettlement,
 } from "./actions";
+import SubmitButton from "@/components/submit-button";
 
 
 function initials(name: string) {
@@ -427,12 +428,12 @@ const isRejected =
           );
         }}
       >
-        <button
-          type="submit"
+        <SubmitButton
           className="w-full rounded-[14px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] py-3.5 text-sm font-semibold text-[var(--danger)]"
+          pendingText="Rejecting..."
         >
           Reject
-        </button>
+        </SubmitButton>
       </form>
 
       <form
@@ -445,12 +446,12 @@ const isRejected =
           );
         }}
       >
-        <button
-          type="submit"
+        <SubmitButton
           className="w-full rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10]"
+          pendingText="Confirming..."
         >
           Confirm received
-        </button>
+        </SubmitButton>
       </form>
     </section>
   )}

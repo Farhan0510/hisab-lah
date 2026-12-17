@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { signup } from "./actions";
 import GoogleLoginButton from "../login/google-login-button";
+import SubmitButton from "@/components/submit-button";
 
 export default async function SignupPage({
   searchParams,
@@ -147,12 +148,12 @@ export default async function SignupPage({
             </p>
           </div>
 
-          <button
-            type="submit"
+          <SubmitButton
             className="w-full rounded-[14px] bg-[var(--accent)] px-4 py-3.5 text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
+            pendingText="Creating account..."
           >
             Create account
-          </button>
+          </SubmitButton>
         </form>
 
         {/* LOGIN */}

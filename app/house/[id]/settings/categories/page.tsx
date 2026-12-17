@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 
 import CategoryForm from "./category-form";
 import { deleteCategory } from "./actions";
+import SubmitButton from "@/components/submit-button";
 
 export default async function CategoriesPage({
   params,
@@ -251,12 +252,12 @@ export default async function CategoriesPage({
                             );
                           }}
                         >
-                          <button
-                            type="submit"
+                          <SubmitButton
                             className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-2 text-xs font-medium text-[var(--danger)] transition hover:bg-[var(--surface-hover)]"
+                            pendingText="Deleting..."
                           >
                             Delete
-                          </button>
+                          </SubmitButton>
                         </form>
                       )}
                     </div>

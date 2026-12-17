@@ -13,6 +13,7 @@ import {
 } from "./actions";
 import GroceryMemberSelector from "../grocery-member-selector";
 import FinishRateField from "./finish-rate-field";
+import SubmitButton from "@/components/submit-button";
 
 
 function formatDate(date: string) {
@@ -609,12 +610,12 @@ export default async function GroceryRunPage({
                                   item.id
                                 )}
                               >
-                                <button
-                                  type="submit"
+                                <SubmitButton
                                   className="text-[10px] font-medium text-[var(--danger)]"
+                                  pendingText="Removing..."
                                 >
                                   Remove
-                                </button>
+                                </SubmitButton>
                               </form>
                             </div>
                           )}
@@ -730,12 +731,12 @@ export default async function GroceryRunPage({
                 </div>
               </div>
 
-              <button
-                type="submit"
+              <SubmitButton
                 className="w-full rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
+                pendingText="Adding..."
               >
                 Add item
-              </button>
+              </SubmitButton>
             </form>
           </section>
         )}
@@ -829,12 +830,12 @@ export default async function GroceryRunPage({
                   </div>
                 </div>
 
-                <button
-                  type="submit"
+                <SubmitButton
                   className="mt-4 w-full rounded-[14px] bg-[var(--accent)] py-3.5 text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
+                  pendingText="Creating expense..."
                 >
                   Finish & create expense
-                </button>
+                </SubmitButton>
 
                 <p className="mt-3 text-center text-[10px] leading-5 text-[var(--text-muted)]">
                   After completion, the generated expense becomes the source of truth for balances.
@@ -852,12 +853,12 @@ export default async function GroceryRunPage({
                 runId
               )}
             >
-              <button
-                type="submit"
+              <SubmitButton
                 className="w-full rounded-[14px] border border-[var(--danger)]/25 bg-[var(--danger-soft)] py-3.5 text-sm font-semibold text-[var(--danger)] transition active:scale-[0.99]"
+                pendingText="Deleting..."
               >
                 Delete grocery run
-              </button>
+              </SubmitButton>
             </form>
 
             <p className="mt-2 px-2 text-center text-[10px] leading-5 text-[var(--text-muted)]">

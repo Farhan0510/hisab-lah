@@ -6,6 +6,7 @@ import BottomNav from "../../bottom-nav";
 import {
   createExpenseFromRecurringBill,
 } from "./edit/actions";
+import SubmitButton from "@/components/submit-button";
 
 
 function frequencyLabel(value: string) {
@@ -561,15 +562,14 @@ export default async function RecurringBillDetailPage({
     );
   }}
 >
-  <button
-    type="submit"
+  <SubmitButton
     className="w-full rounded-[14px] bg-[var(--accent)] py-3.5 text-center text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
   >
     {(bill.currency || house.base_currency) !==
     house.base_currency
       ? "Review rate & create expense"
       : "Create expense now"}
-  </button>
+  </SubmitButton>
 </form>
 
 <p className="px-2 text-center text-[11px] leading-5 text-[var(--text-muted)]">

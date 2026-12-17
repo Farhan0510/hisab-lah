@@ -3,6 +3,7 @@ import { login } from "./actions";
 import GoogleLoginButton from "./google-login-button";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import SubmitButton from "@/components/submit-button";
 
 export default async function LoginPage({
   searchParams,
@@ -159,12 +160,12 @@ if (user) {
             </Link>
           </div>
 
-          <button
-            type="submit"
+          <SubmitButton
             className="w-full rounded-[14px] bg-[var(--accent)] px-4 py-3.5 text-sm font-semibold text-[#0b0d10] transition active:scale-[0.99]"
+            pendingText="Logging in..."
           >
             Log in
-          </button>
+          </SubmitButton>
         </form>
 
         {/* SIGN UP */}

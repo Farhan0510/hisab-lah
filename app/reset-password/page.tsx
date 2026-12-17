@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { updatePassword } from "./actions";
+import SubmitButton from "@/components/submit-button";
 
 export default async function ResetPasswordPage({
   searchParams,
@@ -110,12 +111,12 @@ export default async function ResetPasswordPage({
               />
             </div>
 
-            <button
-              type="submit"
+            <SubmitButton
               className="w-full rounded-[14px] bg-[var(--accent)] px-4 py-3.5 text-sm font-semibold text-[#0b0c0e] transition active:scale-[0.99]"
+              pendingText="Updating..."
             >
               Update password
-            </button>
+            </SubmitButton>
           </form>
         )}
       </div>
