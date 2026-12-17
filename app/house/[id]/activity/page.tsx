@@ -724,6 +724,27 @@ export default async function ActivityPage({
                   ? "New expenses, payments and house changes will appear here."
                   : "Activity in this category will appear here when something changes."}
               </p>
+
+              <Link
+                href={
+                  activeFilter === "payments"
+                    ? `/house/${id}/settlements/new`
+                    : activeFilter === "recurring"
+                    ? `/house/${id}/recurring/new`
+                    : activeFilter === "house"
+                    ? `/house/${id}/activity`
+                    : `/house/${id}/expenses/new`
+                }
+                className="mt-5 inline-flex rounded-[14px] bg-[var(--accent)] px-5 py-3 text-sm font-semibold text-[#0b0d10]"
+              >
+                {activeFilter === "payments"
+                  ? "Record payment"
+                  : activeFilter === "recurring"
+                  ? "Add recurring bill"
+                  : activeFilter === "house"
+                  ? "View all activity"
+                  : "Add expense"}
+              </Link>
             </div>
           ) : (
             <div className="mt-3 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">

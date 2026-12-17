@@ -1638,6 +1638,13 @@ const confirmedSettlements =
               <p className="mt-1 text-sm text-[var(--text-muted)]">
                 Repayments between roommates will appear here.
               </p>
+
+              <Link
+                href={`/house/${id}/settlements/new`}
+                className="mt-4 inline-flex rounded-[14px] bg-[var(--accent)] px-5 py-3 text-sm font-semibold text-[#0b0d10]"
+              >
+                Record payment
+              </Link>
             </div>
           ) : (
             <div className="mt-3 overflow-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
