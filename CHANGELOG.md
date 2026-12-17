@@ -3,6 +3,16 @@
 ## Unreleased
 
 ### Changed
+- All `window.confirm` / `window.alert` calls replaced by one in-app `ConfirmDialog` (`components/confirm-dialog.tsx`, native `<dialog>`: focus trap, Esc, backdrop tap, danger variant); roommate removal errors show inline instead of an alert.
+- Activity and "No payments yet" empty states now have a primary action.
+
+### Fixed
+- Double submit: 21 submit buttons in server-rendered forms (login, signup, password reset, create house, add roommate, grocery run/item forms and actions, reminder snooze, settlement confirm/reject, category/comment/payment-method deletes, recurring "create expense now") now disable immediately and show a pending label via the shared `SubmitButton`; recurring pause/delete and roommate removal are disabled while running.
+
+### Removed
+- Migration `20261217_drop_old_rpc_signatures.sql` drops the pre-multi-currency overloads of `replace_expense_structure` and `replace_recurring_bill_structure` (apply only after the multi-currency app is deployed).
+
+### Changed
 - Debts are now direct pairwise by default ("who paid for you" is who you owe, net of confirmed payments between the same two people); the old house-wide simplification is an owner-only setting (`houses.simplify_debts`, migration `20261216_simplify_debts.sql`). Per-person totals are identical in both modes, and big bill / daily cards show a per-pair breakdown in direct mode.
 - Pay page caps the amount at what you still owe (minus pending payments), suggests the full remaining debt and shows a notice when nothing is owed.
 
