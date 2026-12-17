@@ -1,6 +1,13 @@
 "use client";
 
 import {
+  useState,
+  useTransition,
+} from "react";
+
+import { ConfirmDialog } from "@/components/confirm-dialog";
+
+import {
   deleteHouse,
   leaveHouse,
 } from "./actions";
@@ -14,65 +21,66 @@ export default function HouseDangerZone({
   houseName: string;
   isOwner: boolean;
 }) {
-  if (isOwner) {
-    return (
-      <form
-        action={deleteHouse.bind(
-          null,
-          houseId
-        )}
-        onSubmit={(event) => {
-          const confirmed =
-            window.confirm(
-              `Delete "${houseName}"?\n\nThis will permanently delete this house and its data. This cannot be undone.`
-            );
+  const [open, setOpen] =
+    useState(false);
 
-          if (!confirmed) {
-            event.preventDefault();
-          }
-        }}
-      >
-        <button
-          type="submit"
-          className="w-full rounded-[14px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-4 py-3 text-sm font-semibold text-[var(--danger)] transition hover:border-[var(--danger)]/50 active:scale-[0.99]"
-        >
-          Delete house
-        </button>
+  const [pending, startTransition] =
+    useTransition();
 
-        <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
-          Permanently deletes this house and all of its shared data.
-        </p>
-      </form>
-    );
+  function run() {
+    // The action redirects on success. Keep the dialog open
+    // (buttons disabled) until the navigation happens, so the
+    // action can't be triggered twice.
+    startTransition(async () => {
+      if (isOwner) {
+        await deleteHouse(houseId);
+      } else {
+        await leaveHouse(houseId);
+      }
+    });
   }
 
   return (
-    <form
-      action={leaveHouse.bind(
-        null,
-        houseId
-      )}
-      onSubmit={(event) => {
-        const confirmed =
-          window.confirm(
-            `Leave "${houseName}"?\n\nYour previous expense history will stay in the house, but your account will no longer have access.`
-          );
-
-        if (!confirmed) {
-          event.preventDefault();
-        }
-      }}
-    >
+    <div>
       <button
-        type="submit"
-        className="w-full rounded-[14px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-4 py-3 text-sm font-semibold text-[var(--danger)] transition hover:border-[var(--danger)]/50 active:scale-[0.99]"
+        type="button"
+        disabled={pending}
+        onClick={() => setOpen(true)}
+        className="w-full rounded-[14px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-4 py-3 text-sm font-semibold text-[var(--danger)] transition hover:border-[var(--danger)]/50 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
       >
-        Leave house
+        {isOwner
+          ? "Delete house"
+          : "Leave house"}
       </button>
 
       <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
-        Your roommate profile and previous expense history will remain in the house.
+        {isOwner
+          ? "Permanently deletes this house and all of its shared data."
+          : "Your roommate profile and previous expense history will remain in the house."}
       </p>
-    </form>
+
+      <ConfirmDialog
+        open={open}
+        variant="danger"
+        pending={pending}
+        title={
+          isOwner
+            ? `Delete "${houseName}"?`
+            : `Leave "${houseName}"?`
+        }
+        description={
+          isOwner
+            ? "This will permanently delete this house and its data. This cannot be undone."
+            : "Your previous expense history will stay in the house, but your account will no longer have access."
+        }
+        confirmLabel={
+          isOwner
+            ? "Delete house"
+            : "Leave house"
+        }
+        onCancel={() => setOpen(false)}
+        onConfirm={run}
+      />
+    </div>
   );
 }

@@ -5,6 +5,8 @@ import {
   useState,
 } from "react";
 
+import { useConfirm } from "@/components/confirm-dialog";
+
 import {
   deletePlaceholder,
   renamePlaceholder,
@@ -28,6 +30,15 @@ export default function RoommateControls({
   const [editing, setEditing] =
     useState(false);
 
+  const [removing, setRemoving] =
+    useState(false);
+
+  const [removeError, setRemoveError] =
+    useState<string | null>(null);
+
+  const { confirm, dialog } =
+    useConfirm();
+
   const boundRename =
     renamePlaceholder.bind(
       null,
@@ -46,13 +57,20 @@ export default function RoommateControls({
 
   async function handleDelete() {
     const confirmed =
-      window.confirm(
-        `Remove ${currentName} from this house? This is only allowed if they have no expense or payment history.`
-      );
+      await confirm({
+        title: `Remove ${currentName}?`,
+        description:
+          "This is only allowed if they have no expense or payment history.",
+        confirmLabel: "Remove",
+        variant: "danger",
+      });
 
     if (!confirmed) {
       return;
     }
+
+    setRemoving(true);
+    setRemoveError(null);
 
     try {
       await deletePlaceholder(
@@ -60,16 +78,21 @@ export default function RoommateControls({
         memberId
       );
     } catch (error) {
-      window.alert(
+      setRemoveError(
         error instanceof Error
           ? error.message
           : "Could not remove roommate."
       );
+    } finally {
+      setRemoving(false);
     }
   }
 
   if (!editing) {
     return (
+      <div>
+      {dialog}
+
       <div className="flex items-center gap-4">
         <button
           type="button"
@@ -83,11 +106,24 @@ export default function RoommateControls({
 
         <button
           type="button"
+          disabled={removing}
           onClick={handleDelete}
-          className="text-xs font-medium text-[var(--danger)]"
+          className="text-xs font-medium text-[var(--danger)] disabled:opacity-50"
         >
-          Remove
+          {removing
+            ? "Removing..."
+            : "Remove"}
         </button>
+      </div>
+
+      {removeError && (
+        <p
+          role="alert"
+          className="mt-2 text-xs text-[var(--danger)]"
+        >
+          {removeError}
+        </p>
+      )}
       </div>
     );
   }

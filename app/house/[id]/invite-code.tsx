@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { useConfirm } from "@/components/confirm-dialog";
+
 export default function InviteCode({
   code,
   houseId,
@@ -26,6 +28,9 @@ export default function InviteCode({
 
   const [regenerating, setRegenerating] =
     useState(false);
+
+  const { confirm, dialog } =
+    useConfirm();
 
   const inviteLink =
     typeof window !== "undefined"
@@ -58,9 +63,15 @@ export default function InviteCode({
 
   async function regenerate() {
     const confirmed =
-      window.confirm(
-        "Generate a new invite code?\n\nThe current invite link will stop working."
-      );
+      await confirm({
+        title:
+          "Generate a new invite code?",
+        description:
+          "The current invite link will stop working.",
+        confirmLabel:
+          "Generate new code",
+        variant: "danger",
+      });
 
     if (!confirmed) {
       return;
@@ -79,6 +90,8 @@ export default function InviteCode({
 
   return (
     <div className="space-y-3">
+      {dialog}
+
       <button
         type="button"
         onClick={copyLink}

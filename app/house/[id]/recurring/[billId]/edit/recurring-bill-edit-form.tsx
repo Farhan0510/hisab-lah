@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useConfirm } from "@/components/confirm-dialog";
 import {
   CURRENCIES,
   currencySymbol,
@@ -215,6 +216,12 @@ export default function RecurringBillEditForm({
       0
     );
 
+  const { confirm, dialog } =
+    useConfirm();
+
+  const [controlBusy, setControlBusy] =
+    useState(false);
+
   async function handleToggle() {
     const label =
       bill.isActive
@@ -222,39 +229,62 @@ export default function RecurringBillEditForm({
         : "resume";
 
     const confirmed =
-      window.confirm(
-        `Are you sure you want to ${label} this recurring bill?`
-      );
+      await confirm({
+        title: `${bill.isActive ? "Pause" : "Resume"} this recurring bill?`,
+        description: `Are you sure you want to ${label} this recurring bill?`,
+        confirmLabel: bill.isActive
+          ? "Pause"
+          : "Resume",
+      });
 
     if (!confirmed) {
       return;
     }
 
-    await toggleRecurringBill(
-      houseId,
-      billId,
-      !bill.isActive
-    );
+    setControlBusy(true);
+
+    try {
+      await toggleRecurringBill(
+        houseId,
+        billId,
+        !bill.isActive
+      );
+    } finally {
+      setControlBusy(false);
+    }
   }
 
   async function handleDelete() {
     const confirmed =
-      window.confirm(
-        "Delete this recurring bill? Existing expenses already created from it will not be deleted."
-      );
+      await confirm({
+        title:
+          "Delete this recurring bill?",
+        description:
+          "Existing expenses already created from it will not be deleted.",
+        confirmLabel: "Delete",
+        variant: "danger",
+      });
 
     if (!confirmed) {
       return;
     }
 
-    await deleteRecurringBill(
-      houseId,
-      billId
-    );
+    setControlBusy(true);
+
+    try {
+      await deleteRecurringBill(
+        houseId,
+        billId
+      );
+    } finally {
+      setControlBusy(false);
+    }
   }
 
   return (
     <div className="mt-7">
+      {dialog}
+
       <form
         action={formAction}
         className="space-y-5"
@@ -932,10 +962,11 @@ export default function RecurringBillEditForm({
         <div className="mt-4 space-y-2">
           <button
             type="button"
+            disabled={controlBusy}
             onClick={
               handleToggle
             }
-            className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] py-3.5 text-sm font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
+            className="w-full rounded-[14px] border border-[var(--border)] bg-[var(--surface-raised)] py-3.5 text-sm font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {bill.isActive
               ? "Pause recurring bill"
@@ -944,10 +975,11 @@ export default function RecurringBillEditForm({
 
           <button
             type="button"
+            disabled={controlBusy}
             onClick={
               handleDelete
             }
-            className="w-full rounded-[14px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] py-3.5 text-sm font-semibold text-[var(--danger)] transition active:scale-[0.99]"
+            className="w-full rounded-[14px] border border-[var(--danger)]/30 bg-[var(--danger-soft)] py-3.5 text-sm font-semibold text-[var(--danger)] transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
           >
             Delete recurring bill
           </button>
