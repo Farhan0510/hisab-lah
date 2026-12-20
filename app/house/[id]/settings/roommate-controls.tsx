@@ -56,36 +56,39 @@ export default function RoommateControls({
   );
 
   async function handleDelete() {
-    const confirmed =
-      await confirm({
+    await confirm(
+      {
         title: `Remove ${currentName}?`,
         description:
           "This is only allowed if they have no expense or payment history.",
         confirmLabel: "Remove",
         variant: "danger",
-      });
+      },
+      async () => {
+        setRemoving(true);
+        setRemoveError(null);
 
-    if (!confirmed) {
-      return;
-    }
+        try {
+          const result =
+            await deletePlaceholder(
+              houseId,
+              memberId
+            );
 
-    setRemoving(true);
-    setRemoveError(null);
-
-    try {
-      await deletePlaceholder(
-        houseId,
-        memberId
-      );
-    } catch (error) {
-      setRemoveError(
-        error instanceof Error
-          ? error.message
-          : "Could not remove roommate."
-      );
-    } finally {
-      setRemoving(false);
-    }
+          if (result?.error) {
+            setRemoveError(
+              result.error
+            );
+          }
+        } catch {
+          setRemoveError(
+            "Could not remove roommate."
+          );
+        } finally {
+          setRemoving(false);
+        }
+      }
+    );
   }
 
   if (!editing) {

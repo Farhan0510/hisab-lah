@@ -492,7 +492,7 @@ export async function updatePassword(
 
 export async function leaveHouse(
   houseId: string
-) {
+): Promise<{ error: string } | undefined> {
   const supabase =
     await createClient();
 
@@ -535,18 +535,14 @@ export async function leaveHouse(
     membershipError ||
     !membership
   ) {
-    throw new Error(
-      "House membership not found."
-    );
+    return { error: "House membership not found." };
   }
 
   if (
     membership.role ===
     "owner"
   ) {
-    throw new Error(
-      "The house owner cannot leave. Delete the house instead."
-    );
+    return { error: "The house owner cannot leave. Delete the house instead." };
   }
 
   // =========================================
@@ -625,9 +621,7 @@ export async function leaveHouse(
       error
     );
 
-    throw new Error(
-      "Could not leave the house."
-    );
+    return { error: "Could not leave the house." };
   }
 
   revalidatePath(
@@ -653,7 +647,7 @@ export async function leaveHouse(
 
 export async function deleteHouse(
   houseId: string
-) {
+): Promise<{ error: string } | undefined> {
   const supabase =
     await createClient();
 
@@ -689,18 +683,14 @@ export async function deleteHouse(
     houseError ||
     !house
   ) {
-    throw new Error(
-      "House not found."
-    );
+    return { error: "House not found." };
   }
 
   if (
     house.created_by !==
     user.id
   ) {
-    throw new Error(
-      "Only the house owner can delete this house."
-    );
+    return { error: "Only the house owner can delete this house." };
   }
 
   // =========================================
@@ -723,9 +713,7 @@ export async function deleteHouse(
       deleteError
     );
 
-    throw new Error(
-      "Could not delete the house."
-    );
+    return { error: "Could not delete the house." };
   }
 
   // =========================================
@@ -747,7 +735,7 @@ export async function deleteHouse(
 
 export async function regenerateInviteCode(
   houseId: string
-) {
+): Promise<{ error: string } | undefined> {
   const supabase =
     await createClient();
 
@@ -786,18 +774,14 @@ export async function regenerateInviteCode(
     houseError ||
     !house
   ) {
-    throw new Error(
-      "House not found."
-    );
+    return { error: "House not found." };
   }
 
   if (
     house.created_by !==
     user.id
   ) {
-    throw new Error(
-      "Only the house owner can regenerate the invite code."
-    );
+    return { error: "Only the house owner can regenerate the invite code." };
   }
 
   // =========================================
@@ -877,9 +861,7 @@ export async function regenerateInviteCode(
       lastError
     );
 
-    throw new Error(
-      "Could not regenerate invite code."
-    );
+    return { error: "Could not regenerate invite code." };
   }
 
   // =========================================

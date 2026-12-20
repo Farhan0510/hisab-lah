@@ -182,14 +182,12 @@ await writeAuditLog({
 export async function deletePlaceholder(
   houseId: string,
   memberId: string
-) {
+): Promise<{ error: string } | undefined> {
   const result =
     await verifyOwner(houseId);
 
   if (!result.allowed) {
-    throw new Error(
-      "Only the house owner can remove unclaimed roommates."
-    );
+    return { error: "Only the house owner can remove unclaimed roommates." };
   }
 
   const { supabase, user } = result;
@@ -205,21 +203,15 @@ export async function deletePlaceholder(
       .single();
 
   if (!member) {
-    throw new Error(
-      "Roommate could not be found."
-    );
+    return { error: "Roommate could not be found." };
   }
 
   if (member.user_id) {
-    throw new Error(
-      "Linked roommates cannot be removed here."
-    );
+    return { error: "Linked roommates cannot be removed here." };
   }
 
   if (member.role === "owner") {
-    throw new Error(
-      "The house owner cannot be removed."
-    );
+    return { error: "The house owner cannot be removed." };
   }
 
   // =========================================
@@ -292,9 +284,7 @@ export async function deletePlaceholder(
     (recurringSplits.count || 0) > 0;
 
   if (hasHistory) {
-    throw new Error(
-      "This roommate already has expense or payment history and cannot be deleted."
-    );
+    return { error: "This roommate already has expense or payment history and cannot be deleted." };
   }
 
   const { error } =
@@ -305,10 +295,7 @@ export async function deletePlaceholder(
       .eq("house_id", houseId);
 
   if (error) {
-    throw new Error(
-      error.message ||
-      "Could not remove roommate."
-    );
+    return { error: error.message || "Could not remove roommate." };
   }
 
   // =========================================

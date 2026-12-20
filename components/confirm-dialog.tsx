@@ -173,8 +173,15 @@ export function ConfirmDialog({
 
 /*
  * Promise-style helper: a drop-in for `window.confirm(...)`.
- * The dialog closes as soon as the user answers; the caller is
- * responsible for its own pending state while the action runs.
+ *
+ * confirm(options)         resolves true/false and closes the dialog
+ *                          as soon as the user answers.
+ * confirm(options, run)    on Confirm, keeps the dialog open with its
+ *                          buttons disabled ("Working...") until
+ *                          `run()` settles, then closes. Prefer this
+ *                          for server actions: a fast second tap can't
+ *                          confirm twice, and it can't fall through
+ *                          to whatever is underneath the closed dialog.
  */
 export function useConfirm() {
   const [options, setOptions] =
@@ -184,25 +191,63 @@ export function useConfirm() {
     ((value: boolean) => void) | null
   >(null);
 
+  const handler = useRef<
+    (() => Promise<unknown>) | null
+  >(null);
+
+  const running = useRef(false);
+
+  const [pending, setPending] =
+    useState(false);
+
   const settle = useCallback(
     (value: boolean) => {
       resolver.current?.(value);
       resolver.current = null;
+      handler.current = null;
+      running.current = false;
+      setPending(false);
       setOptions(null);
     },
     []
   );
 
   const confirm = useCallback(
-    (next: ConfirmOptions) =>
+    (
+      next: ConfirmOptions,
+      run?: () => Promise<unknown>
+    ) =>
       new Promise<boolean>((resolve) => {
         // A second call while open cancels the first.
         resolver.current?.(false);
         resolver.current = resolve;
+        handler.current = run ?? null;
         setOptions(next);
       }),
     []
   );
+
+  const onConfirm = useCallback(async () => {
+    if (running.current) {
+      return;
+    }
+
+    const run = handler.current;
+
+    if (!run) {
+      settle(true);
+      return;
+    }
+
+    running.current = true;
+    setPending(true);
+
+    try {
+      await run();
+    } finally {
+      settle(true);
+    }
+  }, [settle]);
 
   const dialog = (
     <ConfirmDialog
@@ -212,7 +257,8 @@ export function useConfirm() {
       confirmLabel={options?.confirmLabel}
       cancelLabel={options?.cancelLabel}
       variant={options?.variant}
-      onConfirm={() => settle(true)}
+      pending={pending}
+      onConfirm={onConfirm}
       onCancel={() => settle(false)}
     />
   );

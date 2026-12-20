@@ -15,7 +15,9 @@ export default function InviteCode({
   isOwner: boolean;
   regenerateAction: (
     houseId: string
-  ) => Promise<void>;
+  ) => Promise<
+    { error: string } | undefined
+  >;
 }) {
   const [showCode, setShowCode] =
     useState(false);
@@ -28,6 +30,9 @@ export default function InviteCode({
 
   const [regenerating, setRegenerating] =
     useState(false);
+
+  const [regenerateError, setRegenerateError] =
+    useState<string | null>(null);
 
   const { confirm, dialog } =
     useConfirm();
@@ -62,8 +67,8 @@ export default function InviteCode({
   }
 
   async function regenerate() {
-    const confirmed =
-      await confirm({
+    await confirm(
+      {
         title:
           "Generate a new invite code?",
         description:
@@ -71,21 +76,31 @@ export default function InviteCode({
         confirmLabel:
           "Generate new code",
         variant: "danger",
-      });
+      },
+      async () => {
+        setRegenerating(true);
+        setRegenerateError(null);
 
-    if (!confirmed) {
-      return;
-    }
+        try {
+          const result =
+            await regenerateAction(
+              houseId
+            );
 
-    setRegenerating(true);
-
-    try {
-      await regenerateAction(
-        houseId
-      );
-    } finally {
-      setRegenerating(false);
-    }
+          if (result?.error) {
+            setRegenerateError(
+              result.error
+            );
+          }
+        } catch {
+          setRegenerateError(
+            "Could not regenerate invite code."
+          );
+        } finally {
+          setRegenerating(false);
+        }
+      }
+    );
   }
 
   return (
@@ -183,6 +198,15 @@ export default function InviteCode({
             ? "Generating new code..."
             : "Regenerate invite code"}
         </button>
+      )}
+
+      {regenerateError && (
+        <p
+          role="alert"
+          className="text-xs text-[var(--danger)]"
+        >
+          {regenerateError}
+        </p>
       )}
 
       <p className="text-xs leading-5 text-[var(--text-muted)]">

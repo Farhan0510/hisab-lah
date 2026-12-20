@@ -7,6 +7,8 @@
 - Activity and "No payments yet" empty states now have a primary action.
 
 ### Fixed
+- "Minified React error #441" when removing a roommate (and the same failure mode in leave/delete house, regenerate invite code, pause/delete recurring bill, add roommate): server actions threw for expected failures, and production builds redact thrown messages. They now return `{ error }` and each caller shows it inline.
+- Confirm dialogs opened through `useConfirm` closed instantly on confirm, so a fast second tap fell through to whatever was underneath (e.g. the recurring edit form's Save). `confirm(options, run)` now keeps the dialog open, disabled, until the action finishes.
 - Double submit: 21 submit buttons in server-rendered forms (login, signup, password reset, create house, add roommate, grocery run/item forms and actions, reminder snooze, settlement confirm/reject, category/comment/payment-method deletes, recurring "create expense now") now disable immediately and show a pending label via the shared `SubmitButton`; recurring pause/delete and roommate removal are disabled while running.
 
 ### Removed

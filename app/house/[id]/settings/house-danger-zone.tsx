@@ -27,15 +27,38 @@ export default function HouseDangerZone({
   const [pending, startTransition] =
     useTransition();
 
+  const [error, setError] =
+    useState<string | null>(null);
+
   function run() {
+    setError(null);
+
     // The action redirects on success. Keep the dialog open
     // (buttons disabled) until the navigation happens, so the
     // action can't be triggered twice.
     startTransition(async () => {
-      if (isOwner) {
-        await deleteHouse(houseId);
-      } else {
-        await leaveHouse(houseId);
+      try {
+        const result = isOwner
+          ? await deleteHouse(houseId)
+          : await leaveHouse(houseId);
+
+        if (result?.error) {
+          setError(result.error);
+          setOpen(false);
+        }
+      } catch (caught) {
+        // redirect() resolves as a navigation, not an error.
+        if (
+          caught instanceof Error &&
+          /NEXT_REDIRECT/.test(caught.message)
+        ) {
+          throw caught;
+        }
+
+        setError(
+          "Something went wrong. Please try again."
+        );
+        setOpen(false);
       }
     });
   }
@@ -58,6 +81,15 @@ export default function HouseDangerZone({
           ? "Permanently deletes this house and all of its shared data."
           : "Your roommate profile and previous expense history will remain in the house."}
       </p>
+
+      {error && (
+        <p
+          role="alert"
+          className="mt-2 text-xs text-[var(--danger)]"
+        >
+          {error}
+        </p>
+      )}
 
       <ConfirmDialog
         open={open}

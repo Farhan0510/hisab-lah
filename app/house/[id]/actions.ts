@@ -28,9 +28,7 @@ export async function addMember(
     displayName.length < 2 ||
     displayName.length > 50
   ) {
-    throw new Error(
-      "Roommate name must be between 2 and 50 characters."
-    );
+    return { error: "Roommate name must be between 2 and 50 characters." };
   }
 
   // =========================================
@@ -48,9 +46,7 @@ export async function addMember(
     !house ||
     house.created_by !== user.id
   ) {
-    throw new Error(
-      "You are not allowed to add members to this house."
-    );
+    return { error: "You are not allowed to add members to this house." };
   }
 
   // =========================================
@@ -90,10 +86,7 @@ export async function addMember(
     .single();
 
   if (error || !member) {
-    throw new Error(
-      error?.message ||
-        "Could not add roommate."
-    );
+    return { error: error?.message || "Could not add roommate." };
   }
 
   // =========================================

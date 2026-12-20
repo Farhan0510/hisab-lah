@@ -855,7 +855,7 @@ export async function toggleRecurringBill(
   houseId: string,
   billId: string,
   isActive: boolean
-) {
+): Promise<{ error: string } | undefined> {
   const {
     supabase,
     user,
@@ -892,10 +892,7 @@ export async function toggleRecurringBill(
     );
 
   if (error) {
-    throw new Error(
-      error.message ||
-      "Could not update recurring bill."
-    );
+    return { error: error.message || "Could not update recurring bill." };
   }
 
   await writeAuditLog({
@@ -934,7 +931,7 @@ export async function toggleRecurringBill(
 export async function deleteRecurringBill(
   houseId: string,
   billId: string
-) {
+): Promise<{ error: string } | undefined> {
   const {
     supabase,
     user,
@@ -985,10 +982,7 @@ export async function deleteRecurringBill(
     );
 
   if (error) {
-    throw new Error(
-      error.message ||
-      "Could not delete recurring bill."
-    );
+    return { error: error.message || "Could not delete recurring bill." };
   }
 
   // =========================================

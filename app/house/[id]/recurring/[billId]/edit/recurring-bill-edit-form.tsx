@@ -222,63 +222,75 @@ export default function RecurringBillEditForm({
   const [controlBusy, setControlBusy] =
     useState(false);
 
-  async function handleToggle() {
-    const label =
-      bill.isActive
-        ? "pause"
-        : "resume";
+  const [controlError, setControlError] =
+    useState<string | null>(null);
 
-    const confirmed =
-      await confirm({
-        title: `${bill.isActive ? "Pause" : "Resume"} this recurring bill?`,
-        description: `Are you sure you want to ${label} this recurring bill?`,
-        confirmLabel: bill.isActive
-          ? "Pause"
-          : "Resume",
-      });
-
-    if (!confirmed) {
-      return;
-    }
-
+  async function runControl(
+    action: () => Promise<
+      { error: string } | undefined
+    >
+  ) {
     setControlBusy(true);
+    setControlError(null);
 
     try {
-      await toggleRecurringBill(
-        houseId,
-        billId,
-        !bill.isActive
+      const result = await action();
+
+      if (result?.error) {
+        setControlError(result.error);
+      }
+    } catch {
+      setControlError(
+        "Something went wrong. Please try again."
       );
     } finally {
       setControlBusy(false);
     }
   }
 
+  async function handleToggle() {
+    const label =
+      bill.isActive
+        ? "pause"
+        : "resume";
+
+    await confirm(
+      {
+        title: `${bill.isActive ? "Pause" : "Resume"} this recurring bill?`,
+        description: `Are you sure you want to ${label} this recurring bill?`,
+        confirmLabel: bill.isActive
+          ? "Pause"
+          : "Resume",
+      },
+      () =>
+        runControl(() =>
+          toggleRecurringBill(
+            houseId,
+            billId,
+            !bill.isActive
+          )
+        )
+    );
+  }
+
   async function handleDelete() {
-    const confirmed =
-      await confirm({
+    await confirm(
+      {
         title:
           "Delete this recurring bill?",
         description:
           "Existing expenses already created from it will not be deleted.",
         confirmLabel: "Delete",
         variant: "danger",
-      });
-
-    if (!confirmed) {
-      return;
-    }
-
-    setControlBusy(true);
-
-    try {
-      await deleteRecurringBill(
-        houseId,
-        billId
-      );
-    } finally {
-      setControlBusy(false);
-    }
+      },
+      () =>
+        runControl(() =>
+          deleteRecurringBill(
+            houseId,
+            billId
+          )
+        )
+    );
   }
 
   return (
@@ -983,6 +995,15 @@ export default function RecurringBillEditForm({
           >
             Delete recurring bill
           </button>
+
+          {controlError && (
+            <p
+              role="alert"
+              className="text-xs text-[var(--danger)]"
+            >
+              {controlError}
+            </p>
+          )}
         </div>
       </section>
     </div>
